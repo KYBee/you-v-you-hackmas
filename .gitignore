@@ -1,0 +1,11 @@
+# secrets
+.env*
+*.token
+secrets/
+# deps / build
+node_modules/
+dist/
+# local data
+.local/
+*.sqlite
+logs/
