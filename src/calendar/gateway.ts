@@ -1,5 +1,5 @@
-// Reads the Demo calendar through the Sprites connector gateway. The secret
-// iCal address stays in the connector; this sprite only sees the gateway URL.
+// Reads the Demo calendar through the Sprites connector gateway. The Demo
+// calendar is PUBLIC (fictional events); this sprite only sees the gateway URL.
 
 export const CONNECTOR_NAME = "demo-calendar";
 export const ICS_PATH = "/basic.ics";
