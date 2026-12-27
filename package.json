@@ -1,0 +1,21 @@
+{
+  "name": "you-v-you",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "You v. You: two forks of your agent live out tomorrow, then go to court.",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "test": "node --test 'test/**/*.test.ts'",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "ical.js": "2.2.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
+  }
+}
