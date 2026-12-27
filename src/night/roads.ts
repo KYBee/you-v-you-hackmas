@@ -26,7 +26,7 @@ export async function checkRoad(api: Sprites, name: string): Promise<GateCheck> 
   const autos = await api.automations(name);
   if (autos.length > 0) problems.push(`${autos.length} automation(s)`);
   const services = await api.services(name);
-  for (const [svc, s] of Object.entries(services)) {
+  for (const [svc, s] of Array.isArray(services) ? services.map((x: any) => [String(x.name ?? "?"), x] as const) : Object.entries(services ?? {})) {
     // The image's default "http" endpoint has no process; anything with a process is ours.
     if (s.process && (s.process.argv?.length || s.process.shell)) problems.push(`service ${svc} runs a process`);
     if (s.exposure === "public") problems.push(`service ${svc} is public`);

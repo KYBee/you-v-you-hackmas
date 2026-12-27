@@ -91,7 +91,7 @@ async function main() {
         timeoutMs: 60_000,
       });
       log("probe", { name, out: probe.stdout.trim().split("\n") });
-      if (!/api\.anthropic\.com (401|404|200)/.test(probe.stdout) || !/example\.com (000|blocked)/.test(probe.stdout) || /SECRETS-PRESENT/.test(probe.stdout)) {
+      if (!/api\.anthropic\.com\S* (401|404|200)/.test(probe.stdout) || !/example\.com (000|blocked)/.test(probe.stdout) || /SECRETS-PRESENT/.test(probe.stdout)) {
         throw new Error(`probe failed for ${name}`);
       }
     }
