@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- One unattended run of the section-13 line (option B: the Mac mini forks and deletes).
+     Fires at 01:30 on Dec 28 (local time). Unload and delete it after it has run:
+     launchctl bootout gui/$(id -u)/com.kybee.you-v-you.smoke -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.kybee.you-v-you.smoke</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>-lc</string>
+    <string>cd ~/workspace/tools/you-v-you &amp;&amp; mkdir -p .local/logs &amp;&amp; node src/mac/smoke.ts &gt;&gt; .local/logs/smoke.log 2&gt;&amp;1</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Month</key><integer>12</integer>
+    <key>Day</key><integer>28</integer>
+    <key>Hour</key><integer>1</integer>
+    <key>Minute</key><integer>30</integer>
+  </dict>
+  <key>RunAtLoad</key><false/>
+</dict>
+</plist>
