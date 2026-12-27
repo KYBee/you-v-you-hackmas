@@ -6,13 +6,16 @@ export const ICS_PATH = "/basic.ics";
 
 interface GatewayConnection {
   id?: string;
-  name?: string;
+  display_name?: string;
+  provider_account_name?: string;
   gateway_base_url?: string;
 }
 
 export async function calendarBaseUrl(): Promise<string | null> {
   const list = (await (await fetch("http://sprite.internal/v1/gateway/list")).json()) as { connections?: GatewayConnection[] };
-  const c = (list.connections ?? []).find((x) => x.name === CONNECTOR_NAME && x.gateway_base_url);
+  const c = (list.connections ?? []).find(
+    (x) => (x.display_name === CONNECTOR_NAME || x.provider_account_name === CONNECTOR_NAME) && x.gateway_base_url,
+  );
   return c ? c.gateway_base_url!.replace(/\/$/, "") : null;
 }
 
