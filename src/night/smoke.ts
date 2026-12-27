@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readIcs } from "../calendar/ical.ts";
+import { fetchIcs } from "../calendar/gateway.ts";
 import { Sprites } from "../sprites/api.ts";
 import { claudeArgv, claudeEnv, parseAnswer } from "../model/claude.ts";
 import { CHECKPOINT, SOURCE, checkRoad, destroyAndConfirm, execWhenReady, narrowInternet } from "./roads.ts";
@@ -41,15 +42,10 @@ function bumpForkCount(n: number): number {
 
 async function readCalendar(): Promise<{ ok: boolean; count?: number; error?: string }> {
   try {
-    const list: any = await (await fetch("http://sprite.internal/v1/gateway/list")).json();
-    const conns: any[] = list.connections ?? [];
-    const cal = conns.find((c) => /calendar/i.test(`${c.name ?? ""} ${c.description ?? ""}`) && c.gateway_base_url);
-    if (!cal) return { ok: false, error: `no calendar connector (connections: ${conns.length})` };
-    const res = await fetch(`${cal.gateway_base_url.replace(/\/$/, "")}/basic.ics`);
-    if (!res.ok) return { ok: false, error: `gateway answered ${res.status}` };
+    const got = await fetchIcs();
+    if (!got.ok) return { ok: false, error: got.error };
     const now = Date.now();
-    const entries = readIcs(await res.text(), now - 14 * 86_400_000, now + 9 * 86_400_000);
-    return { ok: true, count: entries.length };
+    return { ok: true, count: readIcs(got.text, now - 14 * 86_400_000, now + 9 * 86_400_000).length };
   } catch (e) {
     return { ok: false, error: String(e).slice(0, 200) };
   }
