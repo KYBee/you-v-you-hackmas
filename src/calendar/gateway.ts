@@ -1,0 +1,27 @@
+// Reads the Demo calendar through the Sprites connector gateway. The secret
+// iCal address stays in the connector; this sprite only sees the gateway URL.
+
+export const CONNECTOR_NAME = "demo-calendar";
+export const ICS_PATH = "/basic.ics";
+
+interface GatewayConnection {
+  id?: string;
+  name?: string;
+  gateway_base_url?: string;
+}
+
+export async function calendarBaseUrl(): Promise<string | null> {
+  const list = (await (await fetch("http://sprite.internal/v1/gateway/list")).json()) as { connections?: GatewayConnection[] };
+  const c = (list.connections ?? []).find((x) => x.name === CONNECTOR_NAME && x.gateway_base_url);
+  return c ? c.gateway_base_url!.replace(/\/$/, "") : null;
+}
+
+export async function fetchIcs(): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  const base = await calendarBaseUrl();
+  if (!base) return { ok: false, error: `no connector named ${CONNECTOR_NAME} for this sprite` };
+  const res = await fetch(`${base}${ICS_PATH}`);
+  if (!res.ok) return { ok: false, error: `gateway answered ${res.status}` };
+  const text = await res.text();
+  if (!text.startsWith("BEGIN:VCALENDAR")) return { ok: false, error: "answer is not iCal" };
+  return { ok: true, text };
+}

@@ -1,0 +1,27 @@
+// Runs on court-main: reads the Demo calendar through the connector and
+// prints counts only, then checks that other paths and writes are refused.
+
+import { readIcs } from "../calendar/ical.ts";
+import { ICS_PATH, calendarBaseUrl, fetchIcs } from "../calendar/gateway.ts";
+import { COURT } from "../court/config.ts";
+import { zoned } from "../court/time.ts";
+
+const got = await fetchIcs();
+if (!got.ok) {
+  console.log(`FAIL calendar read: ${got.error}`);
+  process.exit(1);
+}
+const from = zoned("2026-12-20", 0, COURT.timeZone);
+const to = zoned("2027-01-10", 0, COURT.timeZone);
+const entries = readIcs(got.text, from, to);
+const work = entries.filter((e) => e.raw === "Work").length;
+
+const base = (await calendarBaseUrl())!;
+const other = await fetch(`${base}/other.ics`);
+const write = await fetch(`${base}${ICS_PATH}`, { method: "POST", body: "x" });
+
+console.log(`calendar entries 12-20..01-10: ${entries.length} (Work occurrences: ${work})`);
+console.log(`other path: HTTP ${other.status}${other.ok ? " (NOT refused)" : " (refused)"}`);
+console.log(`write request: HTTP ${write.status}${write.ok ? " (NOT refused)" : " (refused)"}`);
+const pass = entries.length === 9 && work === 4 && !other.ok && !write.ok;
+console.log(pass ? "OK Demo calendar is connected" : "CHECK the numbers above");
