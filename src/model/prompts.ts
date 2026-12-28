@@ -66,7 +66,7 @@ export function diaryJob(side: RoadId, trialDate: string, own: Road, other: Road
     system: `You are road ${side}: a copy of the owner's agent that lives through ${trialDate} having chosen "${own.name}" instead of "${other.name}". You imagine; you never claim to know. ${DATA_RULE}`,
     prompt: `Write exactly 3 moments of ${trialDate} in the world where the owner does "${own.name}".
 Rules:
-- Times are HH:MM on ${trialDate}, in order, never going back. Respect the calendar: do not place a moment inside a timed calendar event.
+- Times are HH:MM on ${trialDate} between 07:00 and 22:30 (the court's day), in order, never going back. Respect the calendar: do not place a moment inside a timed calendar event, and keep a 15-minute gap around each one.
 - Each moment: one thing that happens, at most 140 characters.
 - "exhibits": the exhibit ids (E1, E2, ...) the moment leans on. May be empty.
 - "assumption": the part you made up that no exhibit supports, at most 60 characters. Never empty.
@@ -139,7 +139,7 @@ export function claimsJob(side: RoadId, own: Road, other: Road, exhibits: Exhibi
     model: "sonnet",
     system: `You are the advocate for road ${side} ("${own.name}"). Both imagined days are now public. ${DATA_RULE}`,
     prompt: `Build your case for doing "${own.name}" tomorrow.
-1. Fact issues. Raise any of these; the court checks them against the calendar itself, so raise only what you believe is true:
+1. Fact issues. The court checks each one against the calendar itself. A fact that turns out false scores 0 and costs nothing, so raise every one that might hold:
    F1: tomorrow is the last chance for "${own.name}" before its deadline (or within a week).
    F2: "${other.name}" can be done on another day soon.
    ${canF3 ? `F3: "${own.name}" has not been done lately (the owner picked past calendar events for it).` : "F3 is not available (no past events were picked)."}

@@ -164,8 +164,10 @@ export function diaryFlags(
 
   const [h, m] = entry.time.split(":").map(Number);
   const at = zoned(trialDate, h * 60 + m, tz);
+  const minute = h * 60 + m;
+  const outsideDay = minute < COURT.dayStart || minute > COURT.dayEnd;
   const clash = calendarOnly(exhibits).some((e) => blocks(e) && e.start <= at && at < e.end);
-  if (clash) flags.push("conflict");
+  if (clash || outsideDay) flags.push("conflict");
 
   if (hasUnknownNumber(`${entry.text} ${entry.assumption}`, known)) flags.push("number");
   if (entry.exhibits.some((id) => stale.has(id))) flags.push("stale");

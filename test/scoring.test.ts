@@ -260,3 +260,10 @@ test("20: no room for the loser in the next 7 days", () => {
   assert.equal(v.winner, "B");
   assert.equal(v.loserNext, null);
 });
+
+test("diary moments outside 07:00-22:30 are marked conflict", () => {
+  const input = example();
+  input.diaries = [...diaries, { id: "A-D4", road: "A", time: "06:30", text: "Early alarm.", exhibits: ["E1"], assumption: "woke early" }];
+  const h = hold(input);
+  assert.deepEqual(h.flags.get("A-D4"), ["anchored", "conflict"]);
+});

@@ -20,7 +20,8 @@ import { CHECKPOINT, api, destroyAndConfirm, exec, prepareRoad, roadJob } from "
 
 const tz = COURT.timeZone;
 const TRIAL = process.argv[2] ?? "2026-12-29";
-const CASE = TRIAL;
+const ATTEMPT = Number(process.argv[3] ?? 1);
+const CASE = ATTEMPT > 1 ? `${TRIAL}/attempt-${ATTEMPT}` : TRIAL;
 const LIMIT_MS = 45 * 60_000;
 const MAX_CALLS = 18;
 const started = Date.now();
@@ -110,7 +111,7 @@ async function main() {
   await save("02-exhibits", "exhibit", { fetchedAt, source: "demo-calendar (public)", exhibits });
 
   // ---- two roads ----
-  const roadNames = [`road-a-${CASE}-1`, `road-b-${CASE}-1`];
+  const roadNames = [`road-a-${TRIAL}-${ATTEMPT}`, `road-b-${TRIAL}-${ATTEMPT}`];
   let diaries: DiaryEntry[] = [];
   let briefs: { a: Brief; b: Brief } | null = null;
   const starters: Record<RoadId, string[]> = { A: [], B: [] };
@@ -215,9 +216,11 @@ async function main() {
   const factsText = [
     `Winner: ${winner?.name ?? "none (adjourned)"} at ${fmt(v.slot)}${v.short ? " (15 minutes)" : ""}.`,
     `Before the trial: ${a.name} ${v.scores.A.pre.total}, ${b.name} ${v.scores.B.pre.total}. After: ${a.name} ${v.scores.A.total}, ${b.name} ${v.scores.B.total}.`,
-    ...[...v.scores.A.facts, ...v.scores.B.facts].map((f) => `${f.road === "A" ? a.name : b.name} raised ${f.fact}: ${f.points > 0 ? "upheld" : "rejected"}. ${f.sentence}`),
+    ...[...v.scores.A.facts, ...v.scores.B.facts].map(
+      (f) => `Fact issue raised by ${f.road === "A" ? a.name : b.name}, "${({ F1: "tomorrow is the last chance", F2: "the other task can wait", F3: "not done lately" } as const)[f.fact]}": ${f.points > 0 ? "upheld" : "rejected"}. ${f.sentence}`,
+    ),
     loser ? `${loser.name} next fits: ${fmt(v.loserNext)}.` : "",
-    v.close ? "Close call: the shorter task wins." : "",
+    v.close ? "The totals were within 5 points, so the shorter task wins." : "",
   ].join("\n");
   const reasonsAns = v.winner ? await courtAsk<{ sentences: string[] }>("reasons", reasonsJob(factsText)) : null;
   const reasons =

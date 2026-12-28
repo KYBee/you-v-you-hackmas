@@ -23,7 +23,7 @@ export class CaseStore {
   }
 
   dir(caseId: string): string {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(caseId)) throw new Error(`bad case id: ${caseId}`);
+    if (!/^\d{4}-\d{2}-\d{2}(\/attempt-\d+)?$/.test(caseId)) throw new Error(`bad case id: ${caseId}`);
     return join(this.root, "cases", caseId);
   }
 
