@@ -267,3 +267,11 @@ test("diary moments outside 07:00-22:30 are marked conflict", () => {
   const h = hold(input);
   assert.deepEqual(h.flags.get("A-D4"), ["anchored", "conflict"]);
 });
+
+test("record ids inside a claim are not treated as made-up numbers", () => {
+  const input = example();
+  input.briefs!.b.imagined = [{ id: "B-C1", diary: "A-D3", text: "A-D3 and E5 show the post stays on your mind." }];
+  input.judge = quoteJudge(input);
+  const h = hold(input);
+  assert.ok(h.sentToJudge.includes("B-C1"));
+});

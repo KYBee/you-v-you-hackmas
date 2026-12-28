@@ -124,8 +124,9 @@ export function evaluateFact(
 
 // ---------- 6-4: diary checks ----------
 
+/** Digits that are part of record ids (E3, A-D2, B-C1, F1) are not numbers. */
 function numbersIn(text: string): string[] {
-  return text.match(/\d+/g) ?? [];
+  return text.replace(/\b(?:[AB]-[DC]\d+|E\d+|F[123])\b/g, " ").match(/\d+/g) ?? [];
 }
 
 /** Numbers the case and the exhibits contain. Anything else in a diary or claim is made up. */
