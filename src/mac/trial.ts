@@ -186,13 +186,14 @@ async function main() {
         const d = diaries.find((x) => x.id === c.diary)!;
         return { key: `K${i + 1}`, claim: c.text, entry: d.text, madeUp: d.assumption, objection: objectionFor(id) };
       });
-      const ans = await courtAsk<{ rulings: { key: string; accepted: boolean; quote: string; reason: string }[] }>(`judge-${round}`, judgeJob(items));
+      const ans = await courtAsk<{ rulings: { key: string; notInEntry: string[]; accepted: boolean; quote: string; reason: string }[] }>(`judge-${round}`, judgeJob(items));
       if (!ans) {
         judgeOk = false;
         break;
       }
       rounds[round] = ans.rulings
-        .map((r) => ({ claimId: order[Number(r.key.slice(1)) - 1], accepted: r.accepted, quote: r.quote, reason: r.reason }))
+        // The judge's own test: accepted only when nothing outside the entry was found.
+        .map((r) => ({ claimId: order[Number(r.key.slice(1)) - 1], accepted: r.accepted && r.notInEntry.length === 0, quote: r.quote, reason: r.reason }))
         .filter((r) => r.claimId);
     }
   }

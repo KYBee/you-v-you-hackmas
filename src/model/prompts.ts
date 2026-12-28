@@ -144,7 +144,12 @@ export function claimsJob(side: RoadId, own: Road, other: Road, exhibits: Exhibi
    F2: "${other.name}" can be done on another day soon.
    ${canF3 ? `F3: "${own.name}" has not been done lately (the owner picked past calendar events for it).` : "F3 is not available (no past events were picked)."}
    Each may carry a note of at most 120 characters. Notes do not change points.
-2. Imagined claims: at most 2. Each cites one diary entry id (yours or the other road's) and says what follows from it, at most 120 characters. No digits. Do not stretch one imagined moment into "always".
+2. Imagined claims: at most 2. Each cites ONE diary entry id (yours or the other road's) that helps your side.
+   A good imagined claim is one sentence that (a) restates what that entry itself says happened, and (b) adds at most one modest consequence for tomorrow, using "may" or "can".
+   Do not bring in anything the entry does not say: no other exhibits, deadlines, trips, other days, causes, or general rules ("evenings are...", "always").
+   Good: "B-D2 shows the owner too drained after work to add much, so writing may stall that evening."
+   Bad: "B-D2 shows evenings are useless for writing, so the deadline will be missed." (a general rule and a new fact)
+   No digits.
 <data>
 Tasks:
 ${taskLine(own)}
@@ -223,9 +228,12 @@ export function judgeJob(items: JudgeItem[]): Job {
   return {
     model: "opus",
     system: `You are a judge of imagined claims. You see each claim, the imagined diary entry it cites, and any objection. You do not know which side made it. ${DATA_RULE}`,
-    prompt: `For each claim answer one question: does the claim follow, without strain, from the entry as written?
-Reject a claim that stretches one imagined moment into a general rule ("always", "every time"), adds facts the entry does not contain, or ignores a fair objection.
-For each claim give "quote": a fragment copied character for character from the entry text or its made-up part (at least 4 characters), and a one-line reason.
+    prompt: `For each claim, apply this test in order and be consistent: the same claim must get the same answer however the list is ordered.
+1. List in "notInEntry" every event, state, fact or cause the claim asserts that is NOT stated in the entry text or its made-up part. Ordinary paraphrase is fine. Modest consequences hedged with "may" or "can" that follow directly from the entry are fine and are not listed.
+2. If the claim turns this one imagined day into a general rule ("always", "evenings are", "every time"), add that to "notInEntry".
+3. An objection matters only if it points to something that belongs in "notInEntry". Ignore objections about which side benefits.
+4. "accepted" is true exactly when "notInEntry" is empty.
+Give "quote": a fragment copied character for character from the entry text or its made-up part (at least 4 characters) that the claim rests on, and a one-line reason.
 <data>
 ${items.map((i) => `${i.key}\nClaim: ${i.claim}\nEntry: ${i.entry}\nMade-up part: ${i.madeUp}\nObjection: ${i.objection ?? "(none)"}`).join("\n\n")}
 </data>`,
@@ -238,11 +246,12 @@ ${items.map((i) => `${i.key}\nClaim: ${i.claim}\nEntry: ${i.entry}\nMade-up part
             type: "object",
             properties: {
               key: { type: "string", pattern: "^K[0-9]+$" },
+              notInEntry: { type: "array", items: { type: "string", maxLength: 120 } },
               accepted: { type: "boolean" },
               quote: { type: "string", maxLength: 140 },
               reason: { type: "string", maxLength: 160 },
             },
-            required: ["key", "accepted", "quote", "reason"],
+            required: ["key", "notInEntry", "accepted", "quote", "reason"],
             additionalProperties: false,
           },
         },

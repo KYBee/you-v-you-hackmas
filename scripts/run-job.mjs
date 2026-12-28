@@ -13,10 +13,12 @@ const argv = [
   "--output-format", "json", "--json-schema", JSON.stringify(job.schema), "--system-prompt", job.system, job.prompt,
 ];
 const env = {
-  PATH: process.env.PATH, HOME: process.env.HOME, LANG: "C.UTF-8",
-  CLAUDE_CODE_OAUTH_TOKEN: token, DISABLE_AUTOUPDATER: "1", DISABLE_TELEMETRY: "1",
+  PATH: process.env.PATH, HOME: process.env.HOME, LANG: "C.UTF-8", USER: process.env.USER ?? "",
+  DISABLE_AUTOUPDATER: "1", DISABLE_TELEMETRY: "1",
   DISABLE_ERROR_REPORTING: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
 };
+// No token on stdin (local offline checks on the Mac) = use the local login.
+if (token) env.CLAUDE_CODE_OAUTH_TOKEN = token;
 token = "";
 const p = spawn("claude", argv, { env, cwd: "/tmp", stdio: ["ignore", "inherit", "pipe"] });
 let err = "";
