@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- One unattended run of the section-13 line (option B: the Mac mini forks and deletes).
-     Fires at 01:30 on Dec 28 (local time). Unload and delete it after it has run:
+     Fires once at 13:44 on Dec 28 (local time). Unload and delete it after it has run:
      launchctl bootout gui/$(id -u)/com.kybee.you-v-you.smoke -->
 <plist version="1.0">
 <dict>
@@ -16,8 +16,8 @@
   <dict>
     <key>Month</key><integer>12</integer>
     <key>Day</key><integer>28</integer>
-    <key>Hour</key><integer>1</integer>
-    <key>Minute</key><integer>30</integer>
+    <key>Hour</key><integer>13</integer>
+    <key>Minute</key><integer>44</integer>
   </dict>
   <key>RunAtLoad</key><false/>
 </dict>
