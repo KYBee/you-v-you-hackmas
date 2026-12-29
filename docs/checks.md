@@ -42,3 +42,4 @@
 | 12-3: 길이 자기 인터넷 규칙 바꾸기 | 403 `network_policy_read_only`, 이후에도 example.com 막힘 | 12-29 |
 | 12-3: 길끼리 부르기 / Sprites API | 다른 길 URL 막힘, api.sprites.dev 막힘. 끝나고 두 길 삭제, court-main 잠듦 | 12-29 |
 | 12-3: 밤 예약으로 선고까지 | 안 함(새 예약 금지). 한 줄 시험은 12-28 launchd로 통과 | |
+| Codex 재검토 | 20건 중 12건 고침(일부 3), 8건 알림. `docs/reviews/2026-12-29-codex-triage.md`. 시험 54개 통과, 고친 길 검사는 실제 길 1개로 통과 | 12-29 |
