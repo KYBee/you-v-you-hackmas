@@ -37,7 +37,7 @@ const started = (d: string) => existsSync(join(caseDir(d), "01-case.json"));
 export type CalendarLoader = (trialDate: string) => Promise<CalendarEntry[]>;
 export type Screener = (c: CaseInput, a: Road, b: Road) => Promise<{ decision: string; selfHarmSignal: boolean } | null>;
 
-const liveScreen: Screener = async (c, a, b) => {
+export const liveScreen: Screener = async (c, a, b) => {
   const token = readFileSync(join(homedir(), ".yvy-secrets", "claude_token"), "utf8");
   const dir = mkdtempSync(join(tmpdir(), "intake-"));
   writeFileSync(join(dir, "job.json"), JSON.stringify(intakeJob(a, b, c.note)));
