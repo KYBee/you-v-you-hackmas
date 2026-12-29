@@ -1,0 +1,368 @@
+// One trial from a saved case to a verdict page (brief §3, §4-2, §10).
+// Everything that touches Sprites or a model comes in through `deps`, so the
+// failure rows of §10 can be tested with fake answers.
+
+import { COURT } from "../court/config.ts";
+import { buildExhibits, pick, statementFor } from "../court/exhibits.ts";
+import { intakeAdvice } from "../court/scoring.ts";
+import { localDate, localHHMM, zoned } from "../court/time.ts";
+import { hold, type HearingInput } from "../court/trial.ts";
+import type { Brief, DiaryEntry, Exhibit, JudgeRuling, Road, RoadId } from "../court/types.ts";
+import type { CalendarEntry } from "../calendar/ical.ts";
+import { parseAnswer } from "../model/claude.ts";
+import { claimsJob, diaryJob, intakeJob, judgeJob, objectionJob, reasonsJob, starterJob, type Job, type JudgeItem } from "../model/prompts.ts";
+import { reasonsOk, toDiary } from "../model/validate.ts";
+import { renderAdjourned, renderPage } from "../ui/render.ts";
+import { S } from "../ui/strings.ts";
+
+const tz = COURT.timeZone;
+export const MAX_CALLS = 18;
+
+// ---------- the saved case (what the intake screen writes) ----------
+
+export type DeadlineInput = { kind: "none" } | { kind: "date"; date: string } | { kind: "event"; raw: string; date: string };
+
+export interface RoadInput {
+  name: string; // up to 60 chars
+  minutes: number; // 15..180
+  deadline: DeadlineInput;
+  postponed: number; // 0..3
+  pastEvents: { raw: string; date: string }[]; // picked from the last 14 days
+}
+
+export interface CaseInput {
+  trialDate: string;
+  note: string; // up to 200 chars
+  roads: { A: RoadInput; B: RoadInput };
+}
+
+export function validateCase(c: CaseInput): string[] {
+  const errs: string[] = [];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(c.trialDate)) errs.push("trial date");
+  if ((c.note ?? "").length > 200) errs.push("note longer than 200");
+  for (const side of ["A", "B"] as const) {
+    const r = c.roads[side];
+    if (!r?.name?.trim() || r.name.length > 60) errs.push(`${side}: name 1-60 chars`);
+    if (!(Number.isInteger(r?.minutes) && r.minutes >= 15 && r.minutes <= 180)) errs.push(`${side}: minutes 15-180`);
+    if (!(Number.isInteger(r?.postponed) && r.postponed >= 0 && r.postponed <= 3)) errs.push(`${side}: postponed 0-3`);
+  }
+  return errs;
+}
+
+export const EXAMPLE_CASE: CaseInput = {
+  trialDate: "2026-12-29",
+  note: "",
+  roads: {
+    A: { name: "Gym", minutes: 100, deadline: { kind: "none" }, postponed: 2, pastEvents: [{ raw: "Gym", date: "2026-12-27" }] },
+    B: { name: "Blog draft", minutes: 120, deadline: { kind: "event", raw: "Blog post due", date: "2027-01-02" }, postponed: 0, pastEvents: [] },
+  },
+};
+
+export function resolveRoads(c: CaseInput, exhibits: Exhibit[]): { a: Road; b: Road } {
+  const make = (id: RoadId, r: RoadInput): Road => {
+    let deadline: number | null = null;
+    let deadlineExhibit: string | undefined;
+    if (r.deadline.kind === "date") deadline = zoned(r.deadline.date, COURT.deadlineMinuteOfDay, tz);
+    if (r.deadline.kind === "event") {
+      const e = pick(exhibits, r.deadline.raw, r.deadline.date);
+      deadline = e.allDay ? zoned(localDate(e.start, tz), COURT.deadlineMinuteOfDay, tz) : e.start;
+      deadlineExhibit = e.id;
+    }
+    return {
+      id,
+      taskId: r.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+      name: r.name,
+      minutes: r.minutes,
+      deadline,
+      deadlineExhibit,
+      postponed: r.postponed,
+      pastEvents: r.pastEvents.map((p) => pick(exhibits, p.raw, p.date).id),
+    };
+  };
+  return { a: make("A", c.roads.A), b: make("B", c.roads.B) };
+}
+
+// ---------- dependencies ----------
+
+export interface RunOut {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+export interface Deps {
+  readCalendar(): Promise<CalendarEntry[]>; // throws when the calendar can't be read
+  courtAsk(job: Job): Promise<RunOut>;
+  prepareRoad(name: string): Promise<void>; // fork + checks; throws on failure
+  roadJob(name: string, job: Job, tag: string): Promise<RunOut>;
+  destroyRoad(name: string): Promise<boolean>; // true when gone from the list
+  save(name: string, kind: string, data: unknown): Promise<void>;
+  writePage(html: string): Promise<void>;
+  sleep(ms: number): Promise<void>;
+  log(step: string, detail?: unknown): void;
+}
+
+export interface RunOptions {
+  caseInput: CaseInput;
+  attempt: number;
+  calendarTries?: number; // brief §10: 3 reads
+  calendarGapMs?: number; // 5 minutes apart
+}
+
+export interface TrialResult {
+  outcome: "verdict" | "adjourned-calendar" | "rejected-intake";
+  method?: string;
+  notices: string[];
+  winner?: string | null;
+  before?: [number, number];
+  after?: [number, number];
+  roadsDeleted: Record<string, boolean>;
+  calls: number;
+}
+
+// ---------- the run ----------
+
+export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResult> {
+  const { caseInput: c, attempt } = opts;
+  const TRIAL = c.trialDate;
+  const { log } = deps;
+  let calls = 0;
+  const notices: string[] = [];
+  const roadsDeleted: Record<string, boolean> = {};
+
+  async function ask<T>(label: string, run: () => Promise<RunOut>, check?: (d: any) => T): Promise<T | null> {
+    for (let i = 1; i <= 2; i++) {
+      if (calls >= MAX_CALLS) {
+        log("call-limit", label);
+        return null;
+      }
+      calls++;
+      let r: RunOut;
+      try {
+        r = await run();
+      } catch (e) {
+        log("model-failed", { label, attempt: i, error: String(e).slice(0, 160) });
+        continue;
+      }
+      const ans = parseAnswer<any>(r.stdout);
+      if (!ans.ok) {
+        log("model-failed", { label, attempt: i, error: ans.error });
+        continue;
+      }
+      try {
+        const out = check ? check(ans.data) : (ans.data as T);
+        log("model", { label, attempt: i, calls });
+        return out;
+      } catch (e) {
+        log("model-bad-shape", { label, attempt: i, error: String(e).slice(0, 160) });
+      }
+    }
+    return null;
+  }
+
+  // §10: read the calendar up to 3 times, 5 minutes apart; then adjourn.
+  async function readCalendar(): Promise<CalendarEntry[] | null> {
+    const tries = opts.calendarTries ?? 3;
+    for (let i = 1; i <= tries; i++) {
+      try {
+        return await deps.readCalendar();
+      } catch (e) {
+        log("calendar-failed", { try: i, error: String(e).slice(0, 160) });
+        if (i < tries) await deps.sleep(opts.calendarGapMs ?? 5 * 60_000);
+      }
+    }
+    return null;
+  }
+
+  const fetchedAt = new Date().toISOString();
+  const entries = await readCalendar();
+  if (!entries) {
+    notices.push(S.calendarUnreadable);
+    await deps.save("10-verdict", "verdict", { method: "adjourned", reason: "calendar-unreadable", notices });
+    await deps.writePage(renderAdjourned(TRIAL, S.calendarUnreadable));
+    return { outcome: "adjourned-calendar", method: "adjourned", notices, roadsDeleted, calls };
+  }
+  if (entries.length === 0) notices.push(S.emptyCalendar);
+
+  const exhibits = buildExhibits(TRIAL, entries, statementFor({ name: c.roads.A.name, postponed: c.roads.A.postponed } as Road, { name: c.roads.B.name, postponed: c.roads.B.postponed } as Road));
+  const { a, b } = resolveRoads(c, exhibits);
+  log("exhibits", exhibits.map((e) => `${e.id} ${e.raw}`));
+
+  const intake = await ask<{ decision: string; selfHarmSignal: boolean }>("intake", () => deps.courtAsk(intakeJob(a, b, c.note)));
+  log("intake", { decision: intake?.decision, advice: intakeAdvice(TRIAL, exhibits, a, b) });
+  if (intake?.decision !== "accept") {
+    notices.push(S.intakeRejected);
+    return { outcome: "rejected-intake", notices, roadsDeleted, calls };
+  }
+  await deps.save("01-case", "case", { trialDate: TRIAL, timeZone: tz, input: c, roads: { A: a, B: b }, stage: "intake" });
+  await deps.save("02-exhibits", "exhibit", { fetchedAt, source: "demo-calendar (public)", exhibits });
+
+  // ---- two roads ----
+  const roadNames = [`road-a-${TRIAL}-${attempt}`, `road-b-${TRIAL}-${attempt}`];
+  let diaries: DiaryEntry[] = [];
+  let briefs: { a: Brief; b: Brief } | null = null;
+  const starters: Record<RoadId, string[]> = { A: [], B: [] };
+  const objections: Record<RoadId, { claimId: string; reason: string } | null> = { A: null, B: null };
+  const prepared: string[] = [];
+  try {
+    await Promise.all(
+      roadNames.map(async (n) => {
+        prepared.push(n);
+        await deps.prepareRoad(n);
+      }),
+    );
+    const sides: [RoadId, string, Road, Road][] = [
+      ["A", roadNames[0], a, b],
+      ["B", roadNames[1], b, a],
+    ];
+    const lived = await Promise.all(
+      sides.map(([s, n, own, other]) =>
+        ask<DiaryEntry[]>(`diary-${s}`, () => deps.roadJob(n, diaryJob(s, TRIAL, own, other, exhibits, c.note), `diary-${s}`), (d) => toDiary(s, d)),
+      ),
+    );
+    if (lived.some((d) => d === null)) throw new Error("a road did not come back with a diary");
+    diaries = lived.flat() as DiaryEntry[];
+    await deps.save("03-diaries", "diary", diaries);
+
+    const st = await Promise.all(sides.map(([s, n, own]) => ask<{ lines: string[] }>(`starter-${s}`, () => deps.roadJob(n, starterJob(s, own, exhibits), `starter-${s}`))));
+    starters.A = st[0]?.lines ?? [];
+    starters.B = st[1]?.lines ?? [];
+    await deps.save("04-starters", "starter", starters);
+
+    const cl = await Promise.all(
+      sides.map(([s, n, own, other]) =>
+        ask<{ facts: { id: string; note: string }[]; imagined: { diary: string; text: string }[] }>(`claims-${s}`, () =>
+          deps.roadJob(n, claimsJob(s, own, other, exhibits, diaries, own.pastEvents.length > 0), `claims-${s}`),
+        ),
+      ),
+    );
+    if (cl.some((x) => x === null)) throw new Error("a road did not come back with claims");
+    const toBrief = (s: RoadId, x: NonNullable<(typeof cl)[number]>): Brief => ({
+      road: s,
+      facts: x.facts.map((f) => f.id as "F1" | "F2" | "F3"),
+      imagined: x.imagined.map((y, i) => ({ id: `${s}-C${i + 1}`, diary: y.diary, text: y.text })),
+    });
+    briefs = { a: toBrief("A", cl[0]!), b: toBrief("B", cl[1]!) };
+    await deps.save("05-claims", "claim", { briefs, notes: { A: cl[0]!.facts, B: cl[1]!.facts } });
+
+    const ob = await Promise.all(
+      sides.map(([s, n, own]) => {
+        const theirs = (s === "A" ? briefs!.b : briefs!.a).imagined;
+        return ask<{ claimId: string; reason: string }>(`objection-${s}`, () => deps.roadJob(n, objectionJob(s, own, theirs, diaries), `objection-${s}`));
+      }),
+    );
+    objections.A = ob[0]?.claimId ? ob[0] : null;
+    objections.B = ob[1]?.claimId ? ob[1] : null;
+    await deps.save("06-objections", "objection", objections);
+  } catch (e) {
+    log("roads-error", String(e).slice(0, 300));
+    // §10: a road failed after one retry → summary judgment on the 60 points only.
+    briefs = null;
+    diaries = [];
+    notices.push(S.summary);
+  } finally {
+    for (const n of prepared) roadsDeleted[n] = await deps.destroyRoad(n);
+    await deps.save("07-roads", "attempt", { roads: roadNames, deleted: roadsDeleted, at: new Date().toISOString() });
+  }
+
+  // ---- hearing ----
+  const objectionFor = (id: string) => [objections.A, objections.B].find((o) => o?.claimId === id)?.reason ?? null;
+  const base: HearingInput = { trialDate: TRIAL, exhibits, a, b, diaries, briefs, judge: null };
+  const sent = briefs ? hold(base).sentToJudge : [];
+  const all = briefs ? [...briefs.a.imagined, ...briefs.b.imagined] : [];
+  const rounds: Record<1 | 2, JudgeRuling[]> = { 1: [], 2: [] };
+  let judgeOk = true;
+  for (const round of sent.length ? ([1, 2] as const) : []) {
+    const order = round === 1 ? sent : [...sent].reverse();
+    const items: JudgeItem[] = order.map((id, i) => {
+      const x = all.find((y) => y.id === id)!;
+      const d = diaries.find((y) => y.id === x.diary)!;
+      return { key: `K${i + 1}`, claim: x.text, entry: d.text, madeUp: d.assumption, objection: objectionFor(id) };
+    });
+    const ans = await ask<{ rulings: { key: string; notInEntry: string[]; accepted: boolean; quote: string; reason: string }[] }>(`judge-${round}`, () => deps.courtAsk(judgeJob(items)));
+    if (!ans) {
+      judgeOk = false;
+      break;
+    }
+    rounds[round] = ans.rulings
+      .map((r) => ({ claimId: order[Number(r.key.slice(1)) - 1], accepted: r.accepted && r.notInEntry.length === 0, quote: r.quote, reason: r.reason }))
+      .filter((r) => r.claimId);
+  }
+  // §10: judge failed after one retry → imagined points 0 for both; facts stay (code decides them).
+  if (!judgeOk) notices.push(S.judgeFailed);
+  await deps.save("08-rulings", "ruling", { sent, rounds, judgeOk });
+
+  // ---- morning re-check ----
+  let changed: string[] = [];
+  const again = await readCalendar();
+  if (again) {
+    const rebuilt = buildExhibits(TRIAL, again, exhibits.find((e) => e.kind === "statement")!.raw);
+    const key = (e: any) => `${e.id}|${e.raw}|${e.start}|${e.end}|${e.allDay}|${e.busy}|${e.status}`;
+    changed = exhibits.filter((e) => !rebuilt.some((x) => key(x) === key(e))).map((e) => e.id);
+    if (changed.length) notices.push(S.changedOvernight);
+  } else {
+    notices.push(S.morningUnread);
+  }
+  await deps.save("09-recheck", "recheck", { at: new Date().toISOString(), read: !!again, changed });
+
+  const judge = judgeOk && sent.length ? (_ids: string[], round: 1 | 2) => rounds[round] : null;
+  const hearing = hold({ ...base, judge: briefs ? judge ?? (() => []) : null, stale: new Set(changed) });
+  const v = hearing.verdict;
+  const method = !briefs ? "summary" : v.method;
+
+  // ---- reasons ----
+  const winner = v.winner ? (v.winner === "A" ? a : b) : null;
+  const loser = v.winner === "A" ? b : v.winner === "B" ? a : null;
+  const fmt = (s: { start: number; end: number } | null) => (s ? `${localDate(s.start, tz)} ${localHHMM(s.start, tz)}-${localHHMM(s.end, tz)}` : "none");
+  const factsText = [
+    `Winner: ${winner?.name ?? "none (adjourned)"} at ${fmt(v.slot)}${v.short ? " (15 minutes)" : ""}.`,
+    `Before the trial: ${a.name} ${v.scores.A.pre.total}, ${b.name} ${v.scores.B.pre.total}. After: ${a.name} ${v.scores.A.total}, ${b.name} ${v.scores.B.total}.`,
+    ...[...v.scores.A.facts, ...v.scores.B.facts].map(
+      (f) => `Fact issue raised by ${f.road === "A" ? a.name : b.name}, "${({ F1: "tomorrow is the last chance", F2: "the other task can wait", F3: "not done lately" } as const)[f.fact]}": ${f.points > 0 ? "upheld" : "rejected"}. ${f.sentence}`,
+    ),
+    loser ? `${loser.name} next fits: ${fmt(v.loserNext)}.` : "",
+    v.close ? "The totals were within 5 points, so the shorter task wins." : "",
+    ...notices,
+  ].join("\n");
+  const reasonsAns = v.winner ? await ask<{ sentences: string[] }>("reasons", () => deps.courtAsk(reasonsJob(factsText))) : null;
+  const good = reasonsAns && reasonsOk(reasonsAns.sentences, factsText);
+  const reasons = good
+    ? reasonsAns!.sentences
+    : [
+        `${winner ? `${winner.name} wins` : "Court is adjourned"}.`,
+        `Before the trial the scores were ${v.scores.A.pre.total} and ${v.scores.B.pre.total}; after it, ${v.scores.A.total} and ${v.scores.B.total}.`,
+        loser ? `${loser.name} next fits at ${fmt(v.loserNext)}.` : "No task fits today.",
+      ];
+  if (!good) log("reasons-template", "model reasons missing or added new numbers");
+
+  await deps.save("10-verdict", "verdict", { method, verdict: v, reasons, notices, calls });
+  await deps.writePage(
+    renderPage({
+      caseId: TRIAL,
+      trialDate: TRIAL,
+      roads: { A: a, B: b },
+      exhibits,
+      fetchedAt,
+      diaries,
+      flags: Object.fromEntries(hearing.flags),
+      briefs: briefs ? { A: briefs.a, B: briefs.b } : null,
+      objections,
+      verdict: { ...v, method },
+      reasons,
+      starter: v.winner && briefs ? starters[v.winner] : [],
+      forkedFrom: "court-main @ road-base",
+      roadNames,
+      notices,
+    }),
+  );
+  return {
+    outcome: "verdict",
+    method,
+    notices,
+    winner: winner?.name ?? null,
+    before: [v.scores.A.pre.total, v.scores.B.pre.total],
+    after: [v.scores.A.total, v.scores.B.total],
+    roadsDeleted,
+    calls,
+  };
+}

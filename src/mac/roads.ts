@@ -9,7 +9,7 @@ export const TOKEN_PATH = "/home/sprite/.yvy-secrets/claude_token";
 
 export const api = new FlyApi();
 export type Log = (step: string, detail?: unknown) => void;
-export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export function exec(sprite: string, command: string, input?: string, timeoutMs = 120_000) {
   return fly(["sprites", "exec", "-o", ORG, "-s", sprite, "--", "sh", "-lc", command], input, timeoutMs);

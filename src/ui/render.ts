@@ -23,6 +23,7 @@ export interface PageData {
   starter: string[];
   forkedFrom: string;
   roadNames: string[];
+  notices?: string[];
 }
 
 const esc = (s: unknown) =>
@@ -52,8 +53,9 @@ export function renderPage(p: PageData): string {
   const row = (label: string, a: number, b: number) => `<tr><td>${label}</td><td>${a}</td><td>${b}</td></tr>`;
   const sa = v.scores.A;
   const sb = v.scores.B;
-  const notice =
-    v.method === "adjourned" ? S.adjourned : v.method === "summary" ? S.summary : v.method === "short" ? S.short : v.close ? S.close : "";
+  // Every failure notice shows above the fold; a failed step must never look like a full trial.
+  const notes = [...new Set([...(p.notices ?? []), ...(v.method === "summary" ? [S.summary] : []), ...(v.method === "short" ? [S.short] : []), ...(v.close ? [S.close] : [])])];
+  const notice = notes.map(esc).join("<br>");
 
   const claimRows = (["A", "B"] as const)
     .flatMap((side) => {
@@ -103,7 +105,7 @@ footer{margin:24px 0;color:var(--muted);font-size:.9em}
 <section class="verdict">
   <div>${S.verdictHeading} · ${esc(p.trialDate)}</div>
   ${winner ? `<div class="do">${S.doThis}: ${esc(winner.name)}${v.short ? " (15 min)" : ""}</div><div class="do">${esc(slot(v.slot))}</div>` : `<div class="do">${S.adjourned}</div>`}
-  ${notice ? `<p class="notice">${esc(notice)}</p>` : ""}
+  ${notice ? `<p class="notice">${notice}</p>` : ""}
   <p>${S.before}: ${esc(p.roads.A.name)} ${sa.pre.total} · ${esc(p.roads.B.name)} ${sb.pre.total} → ${S.after}: ${esc(p.roads.A.name)} ${sa.total} · ${esc(p.roads.B.name)} ${sb.total}<br>
   ${S.changedBy}: ${v.changedBy.length ? v.changedBy.map((f) => `${f} ${S.factNames[f]}`).join(", ") : S.nothingChanged}</p>
   <h3>${S.reasons}</h3><p>${p.reasons.map(esc).join(" ")}</p>
@@ -122,4 +124,14 @@ ${row(S.rows.facts, sa.factPoints, sb.factPoints)}${row(S.rows.imagined, sa.imag
 <footer>${S.footer}</footer>
 </main><div class="sweater g"></div><div class="sweater"></div>
 </body></html>`;
+}
+
+/** The page when the court could not sit at all (e.g. the calendar could not be read). */
+export function renderAdjourned(trialDate: string, reason: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${S.title} — ${esc(trialDate)}</title>
+<style>body{margin:0;font:16px/1.5 Georgia,serif;background:#fffdf7;color:#1d1d1f}main{max-width:760px;margin:0 auto;padding:16px}
+.verdict{border:4px double #1d1d1f;padding:16px;margin:16px 0;background:#fff}.do{font-size:1.6em;font-weight:bold}footer{color:#5b5b60}</style></head>
+<body><main><h1>${S.title}</h1><section class="verdict"><div>${S.verdictHeading} · ${esc(trialDate)}</div>
+<div class="do">${esc(reason)}</div><p>No task was chosen. Nothing imagined was used.</p></section><footer>${S.footer}</footer></main></body></html>`;
 }
