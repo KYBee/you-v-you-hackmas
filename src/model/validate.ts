@@ -24,9 +24,19 @@ export function toDiary(side: RoadId, data: any): DiaryEntry[] {
   });
 }
 
-/** The three-sentence reason may not add numbers that the verdict facts don't have. */
-export function reasonsOk(sentences: string[], facts: string): boolean {
-  if (!Array.isArray(sentences) || sentences.length !== 3) return false;
+/**
+ * The three-sentence reason (§7-4) is thrown away when it adds numbers the verdict
+ * facts don't have, does not name the winner first, or says the loser wins.
+ */
+export function reasonsOk(sentences: string[], facts: string, winner: string | null = null, loser: string | null = null): boolean {
+  if (!Array.isArray(sentences) || sentences.length !== 3 || sentences.some((s) => typeof s !== "string")) return false;
   const known = new Set((facts.match(/\d+/g) ?? []).map((n) => String(Number(n))));
-  return sentences.every((s) => (s.match(/\d+/g) ?? []).every((n) => known.has(String(Number(n)))));
+  if (!sentences.every((s) => (s.match(/\d+/g) ?? []).every((n) => known.has(String(Number(n)))))) return false;
+  const text = sentences.join(" ").toLowerCase();
+  if (winner && !sentences[0].toLowerCase().includes(winner.toLowerCase())) return false;
+  if (loser) {
+    const l = loser.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`${l}\\s+(wins|won|is chosen|gets the slot)`).test(text)) return false;
+  }
+  return true;
 }

@@ -72,3 +72,50 @@ test("a road that fails to fork is still deleted and the case falls back to summ
   assert.equal(Object.keys(r.roadsDeleted).length, 2);
   void rec;
 });
+
+test("§10 / test 18 through the real path: dinner (E2) vanishes in the morning, everything is recomputed", async () => {
+  const morning = entries.filter((e) => e.raw !== "Dinner with a friend");
+  const { deps, rec } = makeDeps({ morning });
+  const r = await runTrial(deps, { caseInput: EXAMPLE_CASE, attempt: 9 });
+  assert.deepEqual(r.before, [30, 32]);
+  assert.deepEqual(r.after, [30, 62]);
+  assert.equal(r.winner, "Blog draft");
+  assert.ok(r.notices.includes(S.changedOvernight));
+  assert.ok(rec.pages[0].includes("18:15–20:15"));
+});
+
+test("a late fork that finishes after the other one failed is still deleted", async () => {
+  const done: string[] = [];
+  const { deps, rec } = makeDeps({
+    async prepareRoad(n) {
+      if (n.startsWith("road-b")) throw new Error("fork failed");
+      await new Promise((r) => setTimeout(r, 30));
+      done.push(n);
+    },
+  });
+  const r = await runTrial(deps, { caseInput: EXAMPLE_CASE, attempt: 9 });
+  assert.equal(r.method, "summary");
+  assert.ok(done.includes("road-a-2026-12-29-9"));
+  assert.deepEqual(rec.destroyed.sort(), ["road-a-2026-12-29-9", "road-b-2026-12-29-9"]);
+});
+
+test("a judge answer with the wrong shape counts as a failed judge, not a crash", async () => {
+  const { deps } = makeDeps({
+    async courtAsk(job) {
+      if (job.system.includes("judge of imagined claims")) return { code: 0, stdout: JSON.stringify({ is_error: false, structured_output: {} }), stderr: "" };
+      const { fakeModel } = await import("./pipeline-fakes.ts");
+      return fakeModel(job);
+    },
+  });
+  const r = await runTrial(deps, { caseInput: EXAMPLE_CASE, attempt: 9 });
+  assert.ok(r.notices.includes(S.judgeFailed));
+  assert.deepEqual(r.after, [24, 45]);
+});
+
+test("reasons that name the loser as winner or add facts with numbers are replaced by the template", async () => {
+  const { reasonsOk } = await import("../src/model/validate.ts");
+  const facts = "Winner: Blog draft at 2026-12-29 20:15-22:15. Before: Gym 24, Blog draft 20.";
+  assert.equal(reasonsOk(["Gym wins.", "The owner injured their knee.", "The blog is finished."], facts, "Blog draft", "Gym"), false);
+  assert.equal(reasonsOk(["Blog draft wins tonight.", "It had 400 readers.", "Ok."], facts, "Blog draft", "Gym"), false);
+  assert.equal(reasonsOk(["Blog draft takes 20:15.", "The deadline leaves no other evening.", "Gym can wait."], facts, "Blog draft", "Gym"), true);
+});

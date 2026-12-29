@@ -12,6 +12,7 @@ export interface CalendarExhibit {
   allDay: boolean;
   busy: boolean; // false for "free"/transparent
   status: "confirmed" | "tentative" | "cancelled";
+  key?: string; // calendar uid + day, to find the same entry again in the morning
 }
 
 export interface StatementExhibit {

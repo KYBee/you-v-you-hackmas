@@ -103,6 +103,7 @@ export function evaluateFact(
           : `The other task fits on no later day.`,
     };
   }
+  if (fact !== "F3") throw new Error(`unknown fact ${String(fact)}`);
   // F3: only with past events the owner picked.
   const picked = calendarOnly(exhibits).filter((e) => road.pastEvents.includes(e.id));
   if (picked.length === 0) {
@@ -270,7 +271,8 @@ export function scoreRoad(
   imagined: ImaginedResult[],
 ): RoadScore {
   const pre = preScore(trialDate, exhibits, road);
-  const raised = [...new Set(brief?.facts ?? [])]; // the same fact counts once
+  // The same fact counts once; anything that is not F1/F2/F3 is ignored (never scored as F3).
+  const raised = [...new Set(brief?.facts ?? [])].filter((f): f is FactId => f === "F1" || f === "F2" || f === "F3");
   const facts = raised.map((f) => evaluateFact(f, trialDate, exhibits, road, other));
   const factPoints = facts.reduce((s, f) => s + f.points, 0);
   const imaginedPoints = imaginedTotal(imagined);

@@ -39,7 +39,8 @@ export async function prepareRoad(name: string, log: Log, files: Record<string, 
   const f = await fly(["sprites", "fork", "-o", ORG, "court-main", "--checkpoint", CHECKPOINT, "--name", name]);
   if (f.code !== 0) throw new Error(`fork ${name}: ${(f.stdout + f.stderr).slice(-200)}`);
   log("forked", name);
-  await fly(["sprites", "spend-limit", "set", "-o", ORG, name, ROAD_SPEND_USD]);
+  const lim = await fly(["sprites", "spend-limit", "set", "-o", ORG, name, ROAD_SPEND_USD]);
+  if (lim.code !== 0) throw new Error(`spend limit for ${name} not set: ${(lim.stdout + lim.stderr).slice(-160)}`);
   const problems = await gate(name);
   log("gate", { name, ok: problems.length === 0, problems });
   if (problems.length) throw new Error(`gate failed for ${name}`);
@@ -50,12 +51,19 @@ export async function prepareRoad(name: string, log: Log, files: Record<string, 
     probe = (
       await exec(
         name,
-        'for u in https://api.anthropic.com/v1/models https://example.com; do printf "%s " $u; curl -s -o /dev/null -m 8 -w "%{http_code}\\n" $u || echo blocked; done; test -e ~/.yvy-secrets && echo SECRETS-PRESENT || echo no-secrets',
+        'for u in https://api.anthropic.com/v1/models https://example.com https://api.sprites.dev/v1/sprites; do printf "%s " $u; curl -s -o /dev/null -m 8 -w "%{http_code}\\n" $u || echo blocked; done; printf "connectors "; curl -s -m 8 http://sprite.internal/v1/gateway/list | python3 -c "import json,sys; print(len(json.load(sys.stdin).get(\\"connections\\", [])))" 2>/dev/null || echo unknown; test -e ~/.yvy-secrets && echo SECRETS-PRESENT || echo no-secrets',
       )
     ).stdout;
   }
   log("probe", { name, out: probe.trim().split("\n") });
-  if (!/api\.anthropic\.com\S* (401|404|200)/.test(probe) || !/example\.com (000|blocked)/.test(probe) || /SECRETS-PRESENT/.test(probe)) {
+  // Model host reachable; everything else (internet, Sprites API, any connector) closed; no secrets.
+  if (
+    !/api\.anthropic\.com\S* (401|404|200)/.test(probe) ||
+    !/example\.com (000|blocked)/.test(probe) ||
+    !/api\.sprites\.dev\S* (000|blocked)/.test(probe) ||
+    !/connectors\s+0\b/.test(probe) ||
+    /SECRETS-PRESENT/.test(probe)
+  ) {
     throw new Error(`probe failed for ${name}`);
   }
   for (const [path, body] of Object.entries(files)) {

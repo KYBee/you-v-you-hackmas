@@ -37,13 +37,13 @@ export function fakeModel(job: Job): RunOut {
   throw new Error("unknown job");
 }
 
-export function makeDeps(entries: CalendarEntry[], over: Partial<Deps> & { failRoad?: string; failJudge?: boolean; failCalendar?: boolean } = {}) {
+export function makeDeps(entries: CalendarEntry[], over: Partial<Deps> & { failRoad?: string; failJudge?: boolean; failCalendar?: boolean; morning?: CalendarEntry[] } = {}) {
   const rec = { prepared: [] as string[], destroyed: [] as string[], sleeps: [] as number[], pages: [] as string[], saved: [] as string[], calendarReads: 0 };
   const deps: Deps = {
     async readCalendar() {
       rec.calendarReads++;
       if (over.failCalendar) throw new Error("gateway answered 502");
-      return entries;
+      return rec.calendarReads > 1 && over.morning ? over.morning : entries;
     },
     async courtAsk(job) {
       if (over.failJudge && job.system.includes("judge of imagined claims")) return fail;

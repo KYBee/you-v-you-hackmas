@@ -37,6 +37,7 @@ export const S = {
   intakeRejected: "This case can't be heard here.",
   judgeFailed: "The imagined claims could not be heard. Only the calendar decided.",
   changedOvernight: "Your calendar changed overnight, so the court recalculated.",
+  roadNotDeleted: "A road Sprite could not be confirmed deleted. Check the Sprite list.",
   morningUnread: "Based on the 1 a.m. calendar; the morning check failed.",
   forks: "Forked from checkpoint",
   footer: "Imagined entries are fiction written by AI. They are not predictions.",

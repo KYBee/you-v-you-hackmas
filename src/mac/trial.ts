@@ -3,6 +3,7 @@
 //   court:DATE reads the case the owner filed on the intake screen (court-main ~/data/cases/DATE/intake.json)
 // Hard cap 45 minutes; roads are always deleted; at most 18 model calls.
 
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { EXAMPLE_CASE, runTrial, validateCase, type CaseInput, type Deps } from "../night/pipeline.ts";
@@ -56,23 +57,57 @@ const deps: Deps = {
     writeFileSync(`${localDir}/${name}.json`, JSON.stringify(data, null, 2));
     const r = await exec("court-main", `cd ~/app && node src/night/court-cli.ts save ${CASE} ${name} ${kind}`, JSON.stringify(data));
     if (r.code !== 0) throw new Error(`save ${name} failed: ${r.stderr.slice(-200)}`);
+    // §4-2: the record on court-main must match what we hold before roads are deleted.
+    const want = createHash("sha256").update(JSON.stringify(JSON.parse(JSON.stringify(data)))).digest("hex");
+    const got = JSON.parse(r.stdout.slice(r.stdout.indexOf("{"))).sha256;
+    if (got !== want) throw new Error(`save ${name}: court-main holds a different record (fingerprint mismatch)`);
   },
   async writePage(html) {
     writeFileSync(`${localDir}/verdict.html`, html);
-    await exec("court-main", `mkdir -p ~/data/cases/${CASE} && cat > ~/data/cases/${CASE}/verdict.html`, html);
+    const r = await exec("court-main", `mkdir -p ~/data/cases/${CASE} && cat > ~/data/cases/${CASE}/verdict.html`, html);
+    if (r.code !== 0) throw new Error(`verdict page not stored on court-main: ${r.stderr.slice(-160)}`);
   },
   sleep,
   log,
 };
 
+// ---- preflight: money (§14) and one run per case (§4-2) ----
+const STOP_CENTS = 70; // stop before the $0.80 line with room for one more run
+const cm = await api.get("court-main");
+const spent = cm?.spend_limit?.month_spend_cents ?? null;
+log("spend", { courtMainCents: spent, estimatedAt: cm?.spend_limit?.spend_estimated_at });
+if (spent === null || spent >= STOP_CENTS) {
+  log("stop", spent === null ? "court-main spend estimate unavailable" : `court-main spend ${spent}¢ is at the stop line`);
+  process.exit(4);
+}
+const lock = await exec("court-main", `cd ~/app && node src/night/court-cli.ts lock ${CASE}`);
+if (lock.code !== 0) {
+  log("stop", `case ${CASE} is locked by another run`);
+  process.exit(3);
+}
+
+async function cleanup() {
+  // Twice, a minute apart: a fork that was still in flight at the time limit is caught by the second pass.
+  for (let pass = 0; pass < 2; pass++) {
+    for (const n of await api.listNames("road-")) await destroyAndConfirm(n, log);
+    if (pass === 0) await sleep(60_000);
+  }
+}
+
+let exitCode = 0;
 const deadline = new Promise<never>((_, rej) => setTimeout(() => rej(new Error("45-minute limit")), LIMIT_MS));
 Promise.race([runTrial(deps, { caseInput, attempt: ATTEMPT }), deadline])
-  .then(async (r) => log("done", { ...r, roadsLeft: await api.listNames("road-") }))
-  .catch(async (e) => {
-    log("error", String(e).slice(0, 400));
-    for (const n of await api.listNames("road-")) await destroyAndConfirm(n, log);
+  .then(async (r) => {
+    log("done", { ...r, roadsLeft: await api.listNames("road-") });
+    if (Object.values(r.roadsDeleted).some((x) => !x)) exitCode = 5;
   })
-  .finally(() => {
+  .catch(async (e) => {
+    exitCode = 1;
+    log("error", String(e).slice(0, 400));
+    await cleanup();
+  })
+  .finally(async () => {
+    await exec("court-main", `cd ~/app && node src/night/court-cli.ts unlock ${CASE}`);
     writeFileSync(`${localDir}/run-log.json`, JSON.stringify(events, null, 2));
-    process.exit(0);
+    process.exit(exitCode);
   });

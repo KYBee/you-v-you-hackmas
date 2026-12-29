@@ -268,7 +268,7 @@ export function reasonsJob(facts: string): Job {
   return {
     model: "opus",
     system: `You write the three-sentence reason for a verdict that is already decided. You add nothing. ${DATA_RULE}`,
-    prompt: `Write exactly 3 plain English sentences explaining the verdict below. Use only the facts given. Do not add numbers, times, names or facts that are not in the data. Do not mention points unless the data does.
+    prompt: `Write exactly 3 plain English sentences explaining the verdict below. The first sentence names the winning task. Use only the facts given. Do not add numbers, times, names or facts that are not in the data. Do not mention points unless the data does.
 <data>
 ${facts}
 </data>`,

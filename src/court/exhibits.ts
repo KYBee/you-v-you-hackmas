@@ -36,6 +36,7 @@ export function buildExhibits(trialDate: string, entries: CalendarEntry[], state
     allDay: e.allDay,
     busy: e.busy,
     status: e.status,
+    key: entryKey(e),
   });
   for (const e of later) out.push(cal(e));
   out.push({ id: `E${out.length + 1}`, kind: "statement", raw: statement });
@@ -54,4 +55,41 @@ export function pick(exhibits: Exhibit[], raw: string, date: string): CalendarEx
   );
   if (!e) throw new Error(`no exhibit "${raw}" on ${date}`);
   return e;
+}
+
+export function entryKey(e: CalendarEntry): string {
+  return `${e.uid}|${localDate(e.start, tz)}`;
+}
+
+/**
+ * Morning re-check (§10): put the morning calendar on the night's numbers.
+ * Same entry → same E number with the morning times; gone → dropped; new → next numbers.
+ * Returns the morning exhibits and the numbers that changed or vanished.
+ */
+export function remapMorning(night: Exhibit[], morning: CalendarEntry[], trialDate: string): { exhibits: Exhibit[]; changed: string[] } {
+  const { from, to } = window(trialDate);
+  const inRange = morning.filter((e) => e.end > from && e.start < to);
+  const used = new Set<string>();
+  const out: Exhibit[] = [];
+  const changed: string[] = [];
+  for (const n of night) {
+    if (n.kind !== "calendar") {
+      out.push(n);
+      continue;
+    }
+    const m = inRange.find((e) => entryKey(e) === n.key && !used.has(entryKey(e)));
+    if (!m) {
+      changed.push(n.id);
+      continue;
+    }
+    used.add(entryKey(m));
+    const next: CalendarExhibit = { ...n, raw: m.raw.slice(0, 120), start: m.start, end: m.end, allDay: m.allDay, busy: m.busy, status: m.status };
+    if (next.start !== n.start || next.end !== n.end || next.allDay !== n.allDay || next.busy !== n.busy || next.status !== n.status) changed.push(n.id);
+    out.push(next);
+  }
+  let k = night.length;
+  for (const e of inRange.filter((x) => !used.has(entryKey(x)))) {
+    out.push({ id: `E${++k}`, kind: "calendar", raw: e.raw.slice(0, 120), start: e.start, end: e.end, allDay: e.allDay, busy: e.busy, status: e.status, key: entryKey(e) });
+  }
+  return { exhibits: out, changed };
 }

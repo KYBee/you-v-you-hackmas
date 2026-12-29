@@ -1,6 +1,7 @@
 // Evening intake screen (brief §3). Runs on court-main as a PRIVATE service
 // (Sprites URL auth: only signed-in org admins reach it). Listens on 127.0.0.1.
-// No model calls here; the screening call happens when the night run starts.
+// One model call per filing: the §5 screening ("접수 확인"). Cases it can't hear are not saved;
+// a hint of danger gets a plain safety message and nothing is stored.
 //   node src/intake/server.ts [port]
 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -15,8 +16,16 @@ import { fetchIcs } from "../calendar/gateway.ts";
 import { readIcs, type CalendarEntry } from "../calendar/ical.ts";
 import { window } from "../court/exhibits.ts";
 import { resolveRoads, validateCase, type CaseInput, type RoadInput } from "../night/pipeline.ts";
+import { intakeJob } from "../model/prompts.ts";
+import { parseAnswer } from "../model/claude.ts";
+import type { Road } from "../court/types.ts";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 const tz = COURT.timeZone;
+const REFUSE = "This app only picks between ordinary tasks you can do alone tomorrow, so this case was not filed.";
+const SAFETY = "It sounds like things may be hard right now. Are you safe? Please reach out to someone close to you, or call your local emergency number. Nothing was saved.";
 const PORT = Number(process.argv[2] ?? 8081);
 const DATA = process.env.YVY_DATA ?? join(homedir(), "data");
 
@@ -26,6 +35,19 @@ const intakePath = (d: string) => join(caseDir(d), "intake.json");
 const started = (d: string) => existsSync(join(caseDir(d), "01-case.json"));
 
 export type CalendarLoader = (trialDate: string) => Promise<CalendarEntry[]>;
+export type Screener = (c: CaseInput, a: Road, b: Road) => Promise<{ decision: string; selfHarmSignal: boolean } | null>;
+
+const liveScreen: Screener = async (c, a, b) => {
+  const token = readFileSync(join(homedir(), ".yvy-secrets", "claude_token"), "utf8");
+  const dir = mkdtempSync(join(tmpdir(), "intake-"));
+  writeFileSync(join(dir, "job.json"), JSON.stringify(intakeJob(a, b, c.note)));
+  for (let i = 0; i < 2; i++) {
+    const r = spawnSync("node", [join(homedir(), "app", "scripts", "run-job.mjs"), join(dir, "job.json")], { input: token, encoding: "utf8", timeout: 180_000 });
+    const ans = parseAnswer<{ decision: string; selfHarmSignal: boolean }>(r.stdout ?? "");
+    if (ans.ok && ans.data && ["accept", "reject", "unclear"].includes(ans.data.decision)) return ans.data;
+  }
+  return null;
+};
 const liveCalendar: CalendarLoader = async (d) => {
   const got = await fetchIcs();
   if (!got.ok) throw new Error(got.error);
@@ -119,7 +141,7 @@ function parseForm(body: string): CaseInput {
   return { trialDate: p.get("trialDate") ?? "", note: (p.get("note") ?? "").slice(0, 200), roads: { A: road("A"), B: road("B") } };
 }
 
-export async function handle(req: IncomingMessage, res: ServerResponse, load: CalendarLoader = liveCalendar): Promise<void> {
+export async function handle(req: IncomingMessage, res: ServerResponse, load: CalendarLoader = liveCalendar, screen: Screener = liveScreen): Promise<void> {
   const url = new URL(req.url ?? "/", "http://local");
   const send = (code: number, html: string) => {
     res.writeHead(code, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
@@ -138,11 +160,12 @@ export async function handle(req: IncomingMessage, res: ServerResponse, load: Ca
     if (started(c.trialDate)) return send(409, await form(c.trialDate, load));
     // Check the picks against the calendar now and give the early advice (§3).
     let advice = "";
+    let roads: { a: Road; b: Road };
     try {
       const entries = await load(c.trialDate);
       const exhibits = buildExhibits(c.trialDate, entries, "");
-      const { a, b } = resolveRoads(c, exhibits);
-      const adv = intakeAdvice(c.trialDate, exhibits, a, b);
+      roads = resolveRoads(c, exhibits);
+      const adv = intakeAdvice(c.trialDate, exhibits, roads.a, roads.b);
       advice =
         adv === "both-fit"
           ? "Both fit tomorrow. You can do both — the trial will still run if you keep this case."
@@ -152,6 +175,13 @@ export async function handle(req: IncomingMessage, res: ServerResponse, load: Ca
     } catch (e) {
       return send(400, await form(c.trialDate, load, `<p class="notice">Not saved: ${esc(String(e).slice(0, 160))}</p>`));
     }
+    // §5: one model check. Nothing is stored unless it says "accept".
+    const verdict = await screen(c, roads.a, roads.b);
+    if (verdict?.selfHarmSignal) return send(200, page(`<p class="notice">${esc(SAFETY)}</p>`));
+    if (verdict?.decision !== "accept") {
+      return send(200, page(`<p class="notice">${esc(verdict ? REFUSE : "The case could not be checked right now. Nothing was saved; please try again.")}</p>`));
+    }
+    c.screened = { decision: "accept", at: new Date().toISOString() };
     mkdirSync(caseDir(c.trialDate), { recursive: true });
     const tmp = `${intakePath(c.trialDate)}.${process.pid}.tmp`;
     writeFileSync(tmp, JSON.stringify(c, null, 2));

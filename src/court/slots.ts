@@ -1,7 +1,7 @@
 // Free time on a day (brief §7-1). Uses only times and status, never titles.
 
 import { COURT } from "./config.ts";
-import { zoned, minutes, lengthMinutes } from "./time.ts";
+import { zoned, minutes, lengthMinutes, localDate } from "./time.ts";
 import type { CalendarExhibit, Exhibit, Road, Slot } from "./types.ts";
 
 const tz = COURT.timeZone;
@@ -44,10 +44,15 @@ export function freeSlots(date: string, exhibits: Exhibit[]): Slot[] {
   return free.filter((s) => s.end > s.start);
 }
 
-/** Slots cut at the road's deadline, if the deadline falls before a slot ends. */
+/**
+ * Slots cut at the road's deadline, only on the deadline day itself (§7-1:
+ * "재판날이 마감이면 마감 전에 끝나야 한다"). A deadline that has already passed
+ * does not block the day: a late task can still be done (and scores 25 for waiting).
+ */
 export function usableSlots(date: string, exhibits: Exhibit[], deadline: number | null): Slot[] {
+  const cap = deadline !== null && localDate(deadline, COURT.timeZone) === date ? deadline : null;
   return freeSlots(date, exhibits)
-    .map((s) => ({ start: s.start, end: deadline === null ? s.end : Math.min(s.end, deadline) }))
+    .map((s) => ({ start: s.start, end: cap === null ? s.end : Math.min(s.end, cap) }))
     .filter((s) => s.end > s.start);
 }
 

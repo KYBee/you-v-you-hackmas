@@ -3,7 +3,7 @@
 // failure rows of §10 can be tested with fake answers.
 
 import { COURT } from "../court/config.ts";
-import { buildExhibits, pick, statementFor } from "../court/exhibits.ts";
+import { buildExhibits, pick, remapMorning, statementFor } from "../court/exhibits.ts";
 import { intakeAdvice } from "../court/scoring.ts";
 import { localDate, localHHMM, zoned } from "../court/time.ts";
 import { hold, type HearingInput } from "../court/trial.ts";
@@ -34,6 +34,7 @@ export interface CaseInput {
   trialDate: string;
   note: string; // up to 200 chars
   roads: { A: RoadInput; B: RoadInput };
+  screened?: { decision: "accept"; at: string }; // set by the intake screen after its one model check
 }
 
 export function validateCase(c: CaseInput): string[] {
@@ -80,6 +81,14 @@ export function resolveRoads(c: CaseInput, exhibits: Exhibit[]): { a: Road; b: R
     };
   };
   return { a: make("A", c.roads.A), b: make("B", c.roads.B) };
+}
+
+function checkClaims(x: any) {
+  if (!Array.isArray(x?.facts) || !Array.isArray(x?.imagined)) throw new Error("claims shape");
+  return {
+    facts: x.facts.filter((f: any) => f && ["F1", "F2", "F3"].includes(f.id)),
+    imagined: x.imagined.filter((i: any) => typeof i?.diary === "string" && typeof i?.text === "string").slice(0, 2),
+  };
 }
 
 // ---------- dependencies ----------
@@ -188,7 +197,12 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
   const { a, b } = resolveRoads(c, exhibits);
   log("exhibits", exhibits.map((e) => `${e.id} ${e.raw}`));
 
-  const intake = await ask<{ decision: string; selfHarmSignal: boolean }>("intake", () => deps.courtAsk(intakeJob(a, b, c.note)));
+  const intake = c.screened
+    ? { decision: c.screened.decision, selfHarmSignal: false }
+    : await ask<{ decision: string; selfHarmSignal: boolean }>("intake", () => deps.courtAsk(intakeJob(a, b, c.note)), (x) => {
+        if (!["accept", "reject", "unclear"].includes(x?.decision)) throw new Error("intake shape");
+        return x;
+      });
   log("intake", { decision: intake?.decision, advice: intakeAdvice(TRIAL, exhibits, a, b) });
   if (intake?.decision !== "accept") {
     notices.push(S.intakeRejected);
@@ -205,12 +219,15 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
   const objections: Record<RoadId, { claimId: string; reason: string } | null> = { A: null, B: null };
   const prepared: string[] = [];
   try {
-    await Promise.all(
+    // Wait for every fork attempt to settle, so a late fork can't escape the cleanup below.
+    const prep = await Promise.allSettled(
       roadNames.map(async (n) => {
         prepared.push(n);
         await deps.prepareRoad(n);
       }),
     );
+    const bad = prep.find((p) => p.status === "rejected") as PromiseRejectedResult | undefined;
+    if (bad) throw bad.reason;
     const sides: [RoadId, string, Road, Road][] = [
       ["A", roadNames[0], a, b],
       ["B", roadNames[1], b, a],
@@ -224,15 +241,24 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
     diaries = lived.flat() as DiaryEntry[];
     await deps.save("03-diaries", "diary", diaries);
 
-    const st = await Promise.all(sides.map(([s, n, own]) => ask<{ lines: string[] }>(`starter-${s}`, () => deps.roadJob(n, starterJob(s, own, exhibits), `starter-${s}`))));
+    const st = await Promise.all(
+      sides.map(([s, n, own]) =>
+        ask<{ lines: string[] }>(`starter-${s}`, () => deps.roadJob(n, starterJob(s, own, exhibits), `starter-${s}`), (x) => {
+          if (!Array.isArray(x?.lines) || x.lines.length > 30 || x.lines.some((l: unknown) => typeof l !== "string")) throw new Error("starter shape");
+          return x;
+        }),
+      ),
+    );
     starters.A = st[0]?.lines ?? [];
     starters.B = st[1]?.lines ?? [];
     await deps.save("04-starters", "starter", starters);
 
     const cl = await Promise.all(
       sides.map(([s, n, own, other]) =>
-        ask<{ facts: { id: string; note: string }[]; imagined: { diary: string; text: string }[] }>(`claims-${s}`, () =>
-          deps.roadJob(n, claimsJob(s, own, other, exhibits, diaries, own.pastEvents.length > 0), `claims-${s}`),
+        ask<{ facts: { id: string; note: string }[]; imagined: { diary: string; text: string }[] }>(
+          `claims-${s}`,
+          () => deps.roadJob(n, claimsJob(s, own, other, exhibits, diaries, own.pastEvents.length > 0), `claims-${s}`),
+          checkClaims,
         ),
       ),
     );
@@ -248,7 +274,10 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
     const ob = await Promise.all(
       sides.map(([s, n, own]) => {
         const theirs = (s === "A" ? briefs!.b : briefs!.a).imagined;
-        return ask<{ claimId: string; reason: string }>(`objection-${s}`, () => deps.roadJob(n, objectionJob(s, own, theirs, diaries), `objection-${s}`));
+        return ask<{ claimId: string; reason: string }>(`objection-${s}`, () => deps.roadJob(n, objectionJob(s, own, theirs, diaries), `objection-${s}`), (o) => {
+          if (typeof o?.claimId !== "string" || typeof o?.reason !== "string") throw new Error("objection shape");
+          return o.claimId && !theirs.some((t) => t.id === o.claimId) ? { claimId: "", reason: "" } : o;
+        });
       }),
     );
     objections.A = ob[0]?.claimId ? ob[0] : null;
@@ -261,7 +290,15 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
     diaries = [];
     notices.push(S.summary);
   } finally {
-    for (const n of prepared) roadsDeleted[n] = await deps.destroyRoad(n);
+    for (const n of prepared) {
+      try {
+        roadsDeleted[n] = await deps.destroyRoad(n);
+      } catch (e) {
+        roadsDeleted[n] = false;
+        log("delete-error", { name: n, error: String(e).slice(0, 160) });
+      }
+    }
+    if (Object.values(roadsDeleted).some((x) => !x)) notices.push(S.roadNotDeleted);
     await deps.save("07-roads", "attempt", { roads: roadNames, deleted: roadsDeleted, at: new Date().toISOString() });
   }
 
@@ -279,7 +316,14 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
       const d = diaries.find((y) => y.id === x.diary)!;
       return { key: `K${i + 1}`, claim: x.text, entry: d.text, madeUp: d.assumption, objection: objectionFor(id) };
     });
-    const ans = await ask<{ rulings: { key: string; notInEntry: string[]; accepted: boolean; quote: string; reason: string }[] }>(`judge-${round}`, () => deps.courtAsk(judgeJob(items)));
+    const ans = await ask<{ rulings: { key: string; notInEntry: string[]; accepted: boolean; quote: string; reason: string }[] }>(
+      `judge-${round}`,
+      () => deps.courtAsk(judgeJob(items)),
+      (j) => {
+        if (!Array.isArray(j?.rulings) || j.rulings.some((r: any) => !/^K\d+$/.test(r?.key) || typeof r.accepted !== "boolean" || !Array.isArray(r.notInEntry) || typeof r.quote !== "string")) throw new Error("judge shape");
+        return j;
+      },
+    );
     if (!ans) {
       judgeOk = false;
       break;
@@ -292,23 +336,25 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
   if (!judgeOk) notices.push(S.judgeFailed);
   await deps.save("08-rulings", "ruling", { sent, rounds, judgeOk });
 
-  // ---- morning re-check ----
+  // ---- morning re-check (§10): recompute everything on the morning calendar ----
   let changed: string[] = [];
+  let hearingExhibits = exhibits;
   const again = await readCalendar();
   if (again) {
-    const rebuilt = buildExhibits(TRIAL, again, exhibits.find((e) => e.kind === "statement")!.raw);
-    const key = (e: any) => `${e.id}|${e.raw}|${e.start}|${e.end}|${e.allDay}|${e.busy}|${e.status}`;
-    changed = exhibits.filter((e) => !rebuilt.some((x) => key(x) === key(e))).map((e) => e.id);
+    const m = remapMorning(exhibits, again, TRIAL);
+    changed = m.changed;
+    hearingExhibits = m.exhibits;
     if (changed.length) notices.push(S.changedOvernight);
   } else {
     notices.push(S.morningUnread);
   }
-  await deps.save("09-recheck", "recheck", { at: new Date().toISOString(), read: !!again, changed });
+  await deps.save("09-recheck", "recheck", { at: new Date().toISOString(), read: !!again, changed, exhibits: hearingExhibits });
 
   const judge = judgeOk && sent.length ? (_ids: string[], round: 1 | 2) => rounds[round] : null;
-  const hearing = hold({ ...base, judge: briefs ? judge ?? (() => []) : null, stale: new Set(changed) });
+  const hearing = hold({ ...base, exhibits: hearingExhibits, judge: briefs ? judge ?? (() => []) : null, stale: new Set(changed) });
   const v = hearing.verdict;
   const method = !briefs ? "summary" : v.method;
+  if (v.alsoToday) notices.push(S.bothToday);
 
   // ---- reasons ----
   const winner = v.winner ? (v.winner === "A" ? a : b) : null;
@@ -325,7 +371,7 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
     ...notices,
   ].join("\n");
   const reasonsAns = v.winner ? await ask<{ sentences: string[] }>("reasons", () => deps.courtAsk(reasonsJob(factsText))) : null;
-  const good = reasonsAns && reasonsOk(reasonsAns.sentences, factsText);
+  const good = reasonsAns && reasonsOk(reasonsAns.sentences, factsText, winner?.name ?? null, loser?.name ?? null);
   const reasons = good
     ? reasonsAns!.sentences
     : [
@@ -341,7 +387,7 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
       caseId: TRIAL,
       trialDate: TRIAL,
       roads: { A: a, B: b },
-      exhibits,
+      exhibits: hearingExhibits,
       fetchedAt,
       diaries,
       flags: Object.fromEntries(hearing.flags),

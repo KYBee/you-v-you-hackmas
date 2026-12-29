@@ -20,7 +20,8 @@ const entries: CalendarEntry[] = exhibits()
   .filter((e) => e.kind === "calendar")
   .map((e: any) => ({ uid: e.id, raw: e.raw, start: e.start, end: e.end, allDay: e.allDay, busy: e.allDay ? false : e.busy, status: e.status }));
 
-const server = createServer((req, res) => void handle(req, res, async () => entries));
+let screenAnswer: { decision: string; selfHarmSignal: boolean } | null = { decision: "accept", selfHarmSignal: false };
+const server = createServer((req, res) => void handle(req, res, async () => entries, async () => screenAnswer));
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
@@ -48,6 +49,20 @@ test("filing the §9 case saves it and gives the early advice", async () => {
   assert.deepEqual(saved.roads.B.deadline, { kind: "event", date: "2027-01-02", raw: "Blog post due" });
   assert.deepEqual(saved.roads.A.pastEvents, [{ date: "2026-12-27", raw: "Gym" }]);
   assert.deepEqual(validateCase(saved), []);
+  assert.equal(saved.screened.decision, "accept");
+});
+
+test("a case the screening rejects is not saved; a danger signal gets the safety message", async () => {
+  const { existsSync } = await import("node:fs");
+  const body = exampleForm().replace("2026-12-29", "2026-12-31");
+  screenAnswer = { decision: "reject", selfHarmSignal: false };
+  let html = await (await fetch(`${base}/case`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body })).text();
+  assert.match(html, /was not filed/);
+  screenAnswer = { decision: "reject", selfHarmSignal: true };
+  html = await (await fetch(`${base}/case`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body })).text();
+  assert.match(html, /Are you safe\?/);
+  assert.equal(existsSync(join(DATA, "cases/2026-12-31/intake.json")), false);
+  screenAnswer = { decision: "accept", selfHarmSignal: false };
 });
 
 test("bad input is not saved", async () => {
@@ -74,5 +89,6 @@ test("the saved case runs through the pipeline (fake answers) to the same verdic
   assert.deepEqual(r.before, [24, 20]);
   assert.deepEqual(r.after, [29, 50]);
   assert.equal(r.winner, "Blog draft");
+  assert.equal(r.calls, 11); // screening already done at intake: 1 + 11 = 12
   server.close();
 });

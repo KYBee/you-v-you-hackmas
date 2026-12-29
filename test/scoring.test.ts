@@ -275,3 +275,20 @@ test("record ids inside a claim are not treated as made-up numbers", () => {
   const h = hold(input);
   assert.ok(h.sentToJudge.includes("B-C1"));
 });
+
+test("unknown fact ids from a model are ignored, not scored as F3", () => {
+  const input = example();
+  input.a.pastEvents = ["E10x"];
+  (input.briefs!.a as any).facts = ["F3", "F4", "F5", "F3"];
+  const { verdict: v } = hold(input);
+  assert.deepEqual(v.scores.A.facts.map((f) => f.fact), ["F3"]);
+});
+
+test("a deadline that already passed does not block the trial day (waiting costs 25)", () => {
+  const ex: Exhibit[] = [];
+  const a: Road = { ...simple("A", 60), deadline: at("2026-12-28", "22:30") };
+  const b = simple("B", 60);
+  const { verdict: v } = hold({ ...scored(60, 60, 0, 0), exhibits: ex, a, b });
+  assert.equal(v.scores.A.pre.fits, true);
+  assert.equal(v.scores.A.pre.waitLoss, 25);
+});
