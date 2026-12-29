@@ -1,0 +1,172 @@
+// Evening intake screen (brief §3). Runs on court-main as a PRIVATE service
+// (Sprites URL auth: only signed-in org admins reach it). Listens on 127.0.0.1.
+// No model calls here; the screening call happens when the night run starts.
+//   node src/intake/server.ts [port]
+
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { COURT } from "../court/config.ts";
+import { buildExhibits } from "../court/exhibits.ts";
+import { intakeAdvice } from "../court/scoring.ts";
+import { addDays, localDate, localHHMM } from "../court/time.ts";
+import { fetchIcs } from "../calendar/gateway.ts";
+import { readIcs, type CalendarEntry } from "../calendar/ical.ts";
+import { window } from "../court/exhibits.ts";
+import { resolveRoads, validateCase, type CaseInput, type RoadInput } from "../night/pipeline.ts";
+
+const tz = COURT.timeZone;
+const PORT = Number(process.argv[2] ?? 8081);
+const DATA = process.env.YVY_DATA ?? join(homedir(), "data");
+
+const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+const caseDir = (d: string) => join(DATA, "cases", d);
+const intakePath = (d: string) => join(caseDir(d), "intake.json");
+const started = (d: string) => existsSync(join(caseDir(d), "01-case.json"));
+
+export type CalendarLoader = (trialDate: string) => Promise<CalendarEntry[]>;
+const liveCalendar: CalendarLoader = async (d) => {
+  const got = await fetchIcs();
+  if (!got.ok) throw new Error(got.error);
+  const { from, to } = window(d);
+  return readIcs(got.text, from, to);
+};
+
+function tomorrow(): string {
+  return addDays(localDate(Date.now(), tz), 1);
+}
+
+function eventLabel(e: CalendarEntry) {
+  return `${e.raw} · ${localDate(e.start, tz)} ${e.allDay ? "all day" : localHHMM(e.start, tz)}`;
+}
+const eventValue = (e: CalendarEntry) => `${localDate(e.start, tz)}|${e.raw}`;
+
+function roadFields(side: "A" | "B", r: RoadInput | undefined, future: CalendarEntry[], past: CalendarEntry[]) {
+  const dk = r?.deadline.kind ?? "none";
+  const dEvent = r?.deadline.kind === "event" ? `${r.deadline.date}|${r.deadline.raw}` : "";
+  const dDate = r?.deadline.kind === "date" ? r.deadline.date : "";
+  const picked = new Set((r?.pastEvents ?? []).map((p) => `${p.date}|${p.raw}`));
+  return `<fieldset><legend>Road ${side}</legend>
+<label>Task <input name="${side}.name" maxlength="60" required value="${esc(r?.name)}"></label>
+<label>Minutes, travel included (15–180) <input name="${side}.minutes" type="number" min="15" max="180" required value="${esc(r?.minutes ?? 60)}"></label>
+<label>Deadline <select name="${side}.deadlineKind">
+  <option value="none"${dk === "none" ? " selected" : ""}>No deadline</option>
+  <option value="event"${dk === "event" ? " selected" : ""}>A calendar event (below)</option>
+  <option value="date"${dk === "date" ? " selected" : ""}>A date (22:30 that day)</option></select></label>
+<label>Deadline event <select name="${side}.deadlineEvent"><option value="">—</option>${future.map((e) => `<option value="${esc(eventValue(e))}"${eventValue(e) === dEvent ? " selected" : ""}>${esc(eventLabel(e))}</option>`).join("")}</select></label>
+<label>Deadline date <input name="${side}.deadlineDate" type="date" value="${esc(dDate)}"></label>
+<label>Times postponed <select name="${side}.postponed">${[0, 1, 2, 3].map((n) => `<option value="${n}"${(r?.postponed ?? 0) === n ? " selected" : ""}>${n === 3 ? "3 or more" : n}</option>`).join("")}</select></label>
+<div>Past events of this task (last 14 days, optional; the court will not guess from titles):
+${past.map((e) => `<label class="chk"><input type="checkbox" name="${side}.past" value="${esc(eventValue(e))}"${picked.has(eventValue(e)) ? " checked" : ""}> ${esc(eventLabel(e))}</label>`).join("") || "<em>none on the calendar</em>"}</div>
+</fieldset>`;
+}
+
+function page(body: string): string {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>You v. You · intake</title>
+<style>body{margin:0;font:16px/1.5 Georgia,serif;background:#fffdf7;color:#1d1d1f}main{max-width:720px;margin:0 auto;padding:16px}
+fieldset{border:2px solid #1d1d1f;margin:12px 0;padding:10px}label{display:block;margin:6px 0}label.chk{display:block}input,select,textarea{font:inherit;max-width:100%}
+.notice{border:2px solid #b3122e;padding:8px;color:#b3122e}button{font:inherit;padding:6px 14px}</style></head><body><main><h1>You v. You · file a case</h1>${body}
+<p><small>Owner-only page (private Sprite URL). Demo calendar: public, fictional events.</small></p></main></body></html>`;
+}
+
+async function form(trialDate: string, load: CalendarLoader, message = ""): Promise<string> {
+  let entries: CalendarEntry[] = [];
+  let calErr = "";
+  try {
+    entries = await load(trialDate);
+  } catch (e) {
+    calErr = String(e).slice(0, 120);
+  }
+  const dayStart = Date.parse(`${trialDate}T00:00:00+09:00`);
+  const future = entries.filter((e) => e.end > dayStart);
+  const past = entries.filter((e) => e.end <= dayStart);
+  const existing: CaseInput | null = existsSync(intakePath(trialDate)) ? JSON.parse(readFileSync(intakePath(trialDate), "utf8")) : null;
+  if (started(trialDate)) {
+    return page(`<p class="notice">The night run for ${esc(trialDate)} has started. This case can no longer be edited.</p>`);
+  }
+  return page(`${message}${calErr ? `<p class="notice">Calendar could not be read: ${esc(calErr)}</p>` : ""}
+${existing ? `<p class="notice">A case for ${esc(trialDate)} is already filed. You are editing it.</p>` : ""}
+<form method="post" action="/case">
+<label>Trial day <input name="trialDate" type="date" required value="${esc(trialDate)}"></label>
+${roadFields("A", existing?.roads.A, future, past)}
+${roadFields("B", existing?.roads.B, future, past)}
+<label>One line for the whole case (optional, 200 chars)<br><textarea name="note" maxlength="200" rows="2" cols="60">${esc(existing?.note)}</textarea></label>
+<button type="submit">${existing ? "Save changes" : "File the case"}</button></form>`);
+}
+
+function parseForm(body: string): CaseInput {
+  const p = new URLSearchParams(body);
+  const road = (s: "A" | "B"): RoadInput => {
+    const kind = p.get(`${s}.deadlineKind`);
+    const ev = (p.get(`${s}.deadlineEvent`) ?? "").split("|");
+    return {
+      name: (p.get(`${s}.name`) ?? "").trim().slice(0, 60),
+      minutes: Number(p.get(`${s}.minutes`)),
+      deadline:
+        kind === "event" && ev.length === 2 && ev[1]
+          ? { kind: "event", date: ev[0], raw: ev[1] }
+          : kind === "date" && p.get(`${s}.deadlineDate`)
+            ? { kind: "date", date: p.get(`${s}.deadlineDate`)! }
+            : { kind: "none" },
+      postponed: Number(p.get(`${s}.postponed`)),
+      pastEvents: p.getAll(`${s}.past`).map((v) => {
+        const [date, ...raw] = v.split("|");
+        return { date, raw: raw.join("|") };
+      }),
+    };
+  };
+  return { trialDate: p.get("trialDate") ?? "", note: (p.get("note") ?? "").slice(0, 200), roads: { A: road("A"), B: road("B") } };
+}
+
+export async function handle(req: IncomingMessage, res: ServerResponse, load: CalendarLoader = liveCalendar): Promise<void> {
+  const url = new URL(req.url ?? "/", "http://local");
+  const send = (code: number, html: string) => {
+    res.writeHead(code, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+    res.end(html);
+  };
+  if (req.method === "GET" && url.pathname === "/") return send(200, await form(url.searchParams.get("date") ?? tomorrow(), load));
+  if (req.method === "POST" && url.pathname === "/case") {
+    let body = "";
+    for await (const c of req) {
+      body += c;
+      if (body.length > 20_000) return send(413, page("Too large."));
+    }
+    const c = parseForm(body);
+    const errs = validateCase(c);
+    if (errs.length) return send(400, await form(c.trialDate || tomorrow(), load, `<p class="notice">Not saved: ${esc(errs.join("; "))}</p>`));
+    if (started(c.trialDate)) return send(409, await form(c.trialDate, load));
+    // Check the picks against the calendar now and give the early advice (§3).
+    let advice = "";
+    try {
+      const entries = await load(c.trialDate);
+      const exhibits = buildExhibits(c.trialDate, entries, "");
+      const { a, b } = resolveRoads(c, exhibits);
+      const adv = intakeAdvice(c.trialDate, exhibits, a, b);
+      advice =
+        adv === "both-fit"
+          ? "Both fit tomorrow. You can do both — the trial will still run if you keep this case."
+          : adv === "neither-fits"
+            ? "Neither fits in full tomorrow. The court will look for a 15-minute version."
+            : "Only one of them fits tomorrow evening. The trial will decide.";
+    } catch (e) {
+      return send(400, await form(c.trialDate, load, `<p class="notice">Not saved: ${esc(String(e).slice(0, 160))}</p>`));
+    }
+    mkdirSync(caseDir(c.trialDate), { recursive: true });
+    const tmp = `${intakePath(c.trialDate)}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(c, null, 2));
+    renameSync(tmp, intakePath(c.trialDate));
+    return send(200, await form(c.trialDate, load, `<p class="notice">Saved for ${esc(c.trialDate)}. ${esc(advice)}</p>`));
+  }
+  send(404, page("Not found."));
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  createServer((req, res) => {
+    handle(req, res).catch((e) => {
+      res.writeHead(500, { "content-type": "text/plain" });
+      res.end("error");
+      console.error(String(e).slice(0, 200));
+    });
+  }).listen(PORT, "127.0.0.1", () => console.log(`intake on 127.0.0.1:${PORT}`));
+}

@@ -1,5 +1,6 @@
 // One full trial on Sprites, run from the Mac mini (option B: the Mac mini forks and deletes).
-// usage: node src/mac/trial.ts <case.json | example> <attempt>
+// usage: node src/mac/trial.ts <case.json | example | court:YYYY-MM-DD> <attempt>
+//   court:DATE reads the case the owner filed on the intake screen (court-main ~/data/cases/DATE/intake.json)
 // Hard cap 45 minutes; roads are always deleted; at most 18 model calls.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -9,7 +10,18 @@ import { api, destroyAndConfirm, exec, prepareRoad, roadJob, sleep } from "./roa
 
 const arg = process.argv[2] ?? "example";
 const ATTEMPT = Number(process.argv[3] ?? 1);
-const caseInput: CaseInput = arg === "example" ? EXAMPLE_CASE : JSON.parse(readFileSync(arg, "utf8"));
+async function loadCase(): Promise<CaseInput> {
+  if (arg === "example") return EXAMPLE_CASE;
+  if (arg.startsWith("court:")) {
+    const d = arg.slice(6);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error("court:YYYY-MM-DD");
+    const r = await exec("court-main", `cat ~/data/cases/${d}/intake.json`);
+    if (r.code !== 0) throw new Error(`no filed case for ${d}`);
+    return JSON.parse(r.stdout.slice(r.stdout.indexOf("{")));
+  }
+  return JSON.parse(readFileSync(arg, "utf8"));
+}
+const caseInput: CaseInput = await loadCase();
 const errs = validateCase(caseInput);
 if (errs.length) {
   console.error("case is not valid:", errs.join("; "));
