@@ -86,6 +86,8 @@ if (lock.code !== 0) {
   process.exit(3);
 }
 
+if (arg.startsWith("court:")) await exec("court-main", `cd ~/app && node src/night/court-cli.ts intake-lock ${TRIAL}`);
+
 async function cleanup() {
   // Twice, a minute apart: a fork that was still in flight at the time limit is caught by the second pass.
   for (let pass = 0; pass < 2; pass++) {

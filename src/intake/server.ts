@@ -33,7 +33,9 @@ const DATA = process.env.YVY_DATA ?? join(homedir(), "data");
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const caseDir = (d: string) => join(DATA, "cases", d);
 const intakePath = (d: string) => join(caseDir(d), "intake.json");
-const started = (d: string) => existsSync(join(caseDir(d), "01-case.json"));
+// Locked once a night run has started from the filed case (marker written by the run),
+// not by records of earlier manual runs for the same date.
+const started = (d: string) => existsSync(join(caseDir(d), "intake-locked.json"));
 
 export type CalendarLoader = (trialDate: string) => Promise<CalendarEntry[]>;
 export type Screener = (c: CaseInput, a: Road, b: Road) => Promise<{ decision: string; selfHarmSignal: boolean } | null>;

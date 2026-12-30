@@ -51,6 +51,13 @@ if (cmd === "calendar") {
   const release = store.lock(args[0]);
   console.log(JSON.stringify({ locked: !!release }));
   process.exit(release ? 0 : 3);
+} else if (cmd === "intake-lock") {
+  // A run started from the filed case: the intake screen stops accepting edits for that date.
+  const d = args[0];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) process.exit(2);
+  const dir = join(homedir(), "data", "cases", d);
+  writeFileSync(join(dir, "intake-locked.json"), JSON.stringify({ at: new Date().toISOString() }));
+  console.log(JSON.stringify({ intakeLocked: d }));
 } else if (cmd === "unlock") {
   const store = new CaseStore(join(homedir(), "data"));
   rmSync(join(store.dir(args[0]), "run.lock"), { force: true });

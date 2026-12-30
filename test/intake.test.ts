@@ -65,6 +65,14 @@ test("a case the screening rejects is not saved; a danger signal gets the safety
   screenAnswer = { decision: "accept", selfHarmSignal: false };
 });
 
+test("records of an earlier manual run for the same date do not lock the intake", async () => {
+  mkdirSync(join(DATA, "cases/2027-01-04/attempt-3"), { recursive: true });
+  writeFileSync(join(DATA, "cases/2027-01-04/01-case.json"), "{}");
+  const r = await fetch(`${base}/case`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: exampleForm().replace("2026-12-29", "2027-01-04") });
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /Saved for 2027-01-04/);
+});
+
 test("bad input is not saved", async () => {
   const body = exampleForm().replace("A.minutes=100", "A.minutes=500");
   const r = await fetch(`${base}/case`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body });
@@ -74,7 +82,7 @@ test("bad input is not saved", async () => {
 
 test("after the night run starts the case can't be edited", async () => {
   mkdirSync(join(DATA, "cases/2026-12-30"), { recursive: true });
-  writeFileSync(join(DATA, "cases/2026-12-30/01-case.json"), "{}");
+  writeFileSync(join(DATA, "cases/2026-12-30/intake-locked.json"), "{}");
   const html = await (await fetch(`${base}/?date=2026-12-30`)).text();
   assert.match(html, /can no longer be edited/);
   const r = await fetch(`${base}/case`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: exampleForm().replace("2026-12-29", "2026-12-30") });
