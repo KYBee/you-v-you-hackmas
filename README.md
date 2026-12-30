@@ -93,10 +93,14 @@ fly sprites services register -s court-main intake --port 8081 --cwd /home/sprit
 node src/mac/trial.ts example 1            # or court:YYYY-MM-DD for a case filed on the intake screen
 ```
 
-The connector is created once with the Sprites Connectors API; see `docs/calendar-privacy.md`.
+The calendar connector is created once with the Sprites Connectors API (`POST /v1/oauth/connections/custom_api`): a Custom API connector named `demo-calendar`, URL-path auth, `access_policy` with `name_prefix: "court-main"`, `allow_all: false` and `allowed_endpoints: ["/basic.ics"]`.
 
 ## Built with
 
 Claude Code (Claude Opus 5.5) wrote the code. OpenAI Codex did a read-only review. In the app, Claude Sonnet plays the two roads and screens intake, and Claude Opus is the judge and writes the reasons. Libraries: [ical.js](https://github.com/kewisch/ical.js) (MPL-2.0); dev: TypeScript, Playwright.
+
+## License
+
+MIT — see [LICENSE](LICENSE). The one runtime dependency, [ical.js](https://github.com/kewisch/ical.js), is licensed separately under MPL-2.0 and is used unmodified. Dev tools: TypeScript and Playwright (Apache-2.0), @types/node (MIT).
 
 *Imagined entries are fiction written by AI. They are not predictions.*
