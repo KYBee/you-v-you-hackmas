@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- One unattended full trial (the fifth and last allowed): the case filed on the intake screen
-     for 2026-12-29, run by the Mac mini (forks and deletes the roads). Fires once at 15:03 on Dec 30.
+     for 2026-12-29, run by the Mac mini (forks and deletes the roads). Fires once at 15:58 on Dec 30.
      Remove after it ran: launchctl bootout gui/$(id -u)/com.kybee.you-v-you.trial5 -->
 <plist version="1.0">
 <dict>
@@ -17,7 +17,7 @@
     <key>Month</key><integer>12</integer>
     <key>Day</key><integer>30</integer>
     <key>Hour</key><integer>15</integer>
-    <key>Minute</key><integer>3</integer>
+    <key>Minute</key><integer>58</integer>
   </dict>
   <key>RunAtLoad</key><false/>
 </dict>
