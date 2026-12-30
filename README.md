@@ -56,7 +56,9 @@ Trial day 2026-12-29. Gym (100 min, no deadline, put off twice) vs. a blog draft
 - The blog's "tomorrow is the last chance" (15) and "the gym can wait" (10) are upheld.
 - After the trial (third of four full runs): **Gym 34 · Blog draft 50**. Verdict: **Blog draft, 20:15–22:15**. The gym next fits on 2027-01-03 07:00–08:40.
 
-Imagined points change from run to run; the four full runs on Sprites ended 29–30, 24–45, 34–50 and 34–55 (`docs/checks.md`).
+Imagined points change from run to run; the five full runs on Sprites ended 29–30, 24–45, 34–50, 34–55 and 34–55 (`docs/checks.md`).
+
+**It runs unattended end to end.** The fifth run was started once by a scheduled job on the Mac mini, with no one at the keyboard: it read the case filed on the intake screen, forked both roads, made 11 model calls (12 with the intake check), deleted both roads, confirmed the Sprite list was empty and produced the verdict (Blog draft 20:15–22:15, 34–55). court-main went back to sleep afterwards.
 
 ## Safety and permissions
 
@@ -71,7 +73,7 @@ Imagined points change from run to run; the four full runs on Sprites ended 29�
 
 - **The advocates choose which facts to raise.** The points for a fact are computed by code, but whether a fact is raised is the model's choice, so calendar titles and the imagined days can affect the 90 points indirectly.
 - **The intake screen has no login of its own**; it relies on the private Sprite URL and listens only on 127.0.0.1.
-- **No nightly schedule is switched on.** The 01:00 / 04:00 / 06:30 runs are not installed; trials are started by hand from the Mac mini.
+- **No nightly schedule is switched on.** The 01:00 / 04:00 / 06:30 runs are not installed; each trial so far was started by hand or by a one-time scheduled job on the Mac mini.
 - The Mac mini must be on for a trial; the Sprites alone cannot fork their own roads.
 - If a fork fails, the court gives a summary judgment instead of the separate-folder fallback in the brief.
 - The reasons check rejects reasons that name the wrong winner or add numbers, but it cannot catch every new fact written without numbers.
