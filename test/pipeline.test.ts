@@ -81,7 +81,7 @@ test("§10 / test 18 through the real path: dinner (E2) vanishes in the morning,
   assert.deepEqual(r.after, [30, 62]);
   assert.equal(r.winner, "Blog draft");
   assert.ok(r.notices.includes(S.changedOvernight));
-  assert.ok(rec.pages[0].includes("18:15–20:15"));
+  assert.match(rec.pages[0], /18:15 – 20:15/);
 });
 
 test("a late fork that finishes after the other one failed is still deleted", async () => {

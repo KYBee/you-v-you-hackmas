@@ -19,6 +19,7 @@ import { resolveRoads, validateCase, type CaseInput, type RoadInput } from "../n
 import { intakeJob } from "../model/prompts.ts";
 import { parseAnswer } from "../model/claude.ts";
 import type { Road } from "../court/types.ts";
+import { KNIT_BOTTOM, KNIT_TOP, THEME_CSS } from "../ui/theme.ts";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -86,10 +87,11 @@ ${past.map((e) => `<label class="chk"><input type="checkbox" name="${side}.past"
 
 function page(body: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>You v. You · intake</title>
-<style>body{margin:0;font:16px/1.5 Georgia,serif;background:#fffdf7;color:#1d1d1f}main{max-width:720px;margin:0 auto;padding:16px}
-fieldset{border:2px solid #1d1d1f;margin:12px 0;padding:10px}label{display:block;margin:6px 0}label.chk{display:block}input,select,textarea{font:inherit;max-width:100%}
-.notice{border:2px solid #b3122e;padding:8px;color:#b3122e}button{font:inherit;padding:6px 14px}</style></head><body><main><h1>You v. You · file a case</h1>${body}
-<p><small>Owner-only page (private Sprite URL). Demo calendar: public, fictional events.</small></p></main></body></html>`;
+<style>${THEME_CSS}
+fieldset{border:2px solid var(--ink);background:#fff;margin:12px 0;padding:10px}legend{font-weight:bold;padding:0 6px}
+label{display:block;margin:8px 0}label.chk{margin:4px 0}input,select,textarea{max-width:100%;padding:4px}
+input[type=number]{width:6em}</style></head><body>${KNIT_TOP}<main><div class="top"><b>You v. You</b><span>File tonight's case</span></div>${body}
+<footer>Owner-only page (private Sprite URL). Demo calendar (public, fictional events).</footer></main>${KNIT_BOTTOM}</body></html>`;
 }
 
 async function form(trialDate: string, load: CalendarLoader, message = ""): Promise<string> {
