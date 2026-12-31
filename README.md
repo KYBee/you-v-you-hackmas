@@ -49,7 +49,7 @@ This was the third of five full runs on Sprites. Imagined points change from run
 2. **Evidence.** `court-main` reads the calendar through the connector and turns each entry into a numbered exhibit (E1, E2, …).
 3. **Two roads.** Two Sprites are forked from the checkpoint `road-base`, which holds only Node and the Sprite image's Claude Code (2.1.286 when tested); each model run starts it with auto-updates off. Each road imagines its side's tomorrow as three moments and writes a ten-minute starter note. After both days are revealed, each side picks fact issues, makes up to two imagined claims and may object to one of the other side's. Objections go to the judge only; the page does not show them.
 4. **Judge.** Code computes the facts. A judge model hears only the imagined claims, twice (a claim whose cited entry fails the code checks never reaches it), in reverse order the second time. It sees each claim, the imagined entry it cites and any objection. It is not given the calendar, the scores or which side made a claim; claims and entries are model-written text, so they can still mention a task or a diary id.
-5. **Re-check.** The calendar is read again. If an entry changed (moved, renamed or deleted), the scores and the verdict are recomputed on the new calendar, including a deadline taken from a calendar event that moved (when exactly one entry of that event moved); claims that leaned on a changed entry score 0. If the deadline event was deleted, the first read's deadline stays, and a deleted past event no longer counts for "not done lately". (If an event picked at intake is already gone at the first read, court is adjourned before anything is forked and the case must be filed again.)
+5. **Re-check.** The calendar is read again. If an entry changed (moved, renamed or deleted), the scores and the verdict are recomputed on the new calendar, including a deadline taken from a calendar event that moved (when exactly one entry of that event moved); imagined claims that leaned on a changed entry score 0. If the deadline event was deleted, the first read's deadline stays, and a deleted past event no longer counts for "not done lately". (If an event picked at intake is already gone at the first read, court is adjourned before anything is forked and the case must be filed again.)
 6. **Verdict.** One task, its time slot, the score before and after the trial, three sentences of reasons, and when the other task fits next.
 
 ### What runs where
@@ -86,13 +86,13 @@ The labels differ in border and type, not just colour, so they stay apart in bla
 | Fact: not done lately | 5 | Only with past events you picked; the last one is more than 7 days back |
 | Imagined claims | ≤ 10 | 5 each, only if the judge accepts it both times with a quote copied from the cited entry |
 
-A fact only counts if that side's advocate raises it; raising one that turns out false costs nothing. If only one task fits tomorrow, it wins. If both fit and the totals are less than 5 points apart, the shorter task wins (the first listed one if they are equally long). If neither fits, the more urgent one (waiting cost plus times postponed) gets 15 minutes (the other one, if only it has 15 free minutes). Otherwise court is adjourned.
+A fact only counts if that side's advocate raises it; raising one that turns out false costs nothing. If only one task fits tomorrow, it wins. If both fit and the totals are less than 5 points apart, the shorter task wins (the first listed one if they are equally long). If neither fits, the more urgent one (waiting cost plus times postponed; then the shorter, then the first listed) gets 15 minutes (the other one, if only it has 15 free minutes). Otherwise court is adjourned.
 
 ## Safety and permissions
 
 - **Roads** have no secrets on disk, no automations, no services of ours, a private URL and a $0.50 spend limit. Their internet is narrowed to `api.anthropic.com`. From a road we checked that calling the connector is refused (403); running commands on, creating and checkpointing `court-main` or other Sprites are refused (403); the other road and the Sprites API are unreachable; and a road cannot change its own network policy (403). Deleting another Sprite was only tried on a name that does not exist (404), so that check is not conclusive.
 - **The Claude login token** lives in one owner-only file on `court-main`. For a road it is piped from `court-main` through the Mac mini's `fly` processes (never written to disk there) into a single run, and exists only in that process's environment.
-- **The model has no tools.** Built-in tools, MCP servers, slash commands, skills and auto-loaded settings are off; the only tool left is the structured-answer one. Claude Code is given a JSON schema for each answer, and the app checks the fields it uses; an answer without them counts as a failure, and malformed items inside an answer (an unknown fact id, a claim with no text, a third claim) are dropped.
+- **The model has no tools.** Built-in tools, MCP servers, slash commands, skills and auto-loaded settings are off; the only tool left is the structured-answer one. Claude Code is given a JSON schema for each answer, and the app checks the fields it uses; an answer without them counts as a failure, and malformed items inside an answer (an unknown fact id, a claim with empty text, a third claim) are dropped.
 - **Calendar connector:** only Sprites whose name starts with `court-main`, only the path `/basic.ics`; other paths are refused (403) and writes are refused (405).
 - **The intake screen** is a private Sprite service: without signing in to Fly.io the URL redirects to the login page.
 - Calendar titles you send to the model go to the model provider. That is one reason the demo uses a fictional calendar.
@@ -105,6 +105,8 @@ A fact only counts if that side's advocate raises it; raising one that turns out
 - The Mac mini must be on for a trial: it runs the trial steps and the scoring, and the Sprites alone cannot fork their own roads.
 - If a fork fails, the court gives a summary judgment on the evidence alone.
 - The reasons check rejects reasons that add numbers not in the facts, that don't name the winner in the first sentence, or that put "wins", "won", "is chosen" or "gets the slot" right after the other task's name; it cannot catch every new fact written without numbers. A rejected answer is replaced by a fixed template.
+- "Not done lately" can only be shown with a past event from the last 14 days, and it needs the last one to be more than 7 days back, so it holds only when that was 8–14 days ago.
+- A recurring calendar event with more than 5000 occurrences before the trial window makes the calendar count as unreadable.
 - Times are in Asia/Seoul (`src/court/config.ts`). All-day entries never block time, even busy ones such as a trip.
 - One user, two choices, English screens.
 
@@ -114,7 +116,7 @@ Needs Node 26+, Python 3 (for the connector script), `flyctl` 0.5.34+ logged in 
 
 ```sh
 npm ci
-npm test                                   # 79 tests, no network
+npm test                                   # 81 tests, no network
 fly sprites create court-main --skip-console --max-cpus 1 --max-ram-gb 2
 # make the clean checkpoint before any secret, service or automation exists:
 fly sprites api -s court-main /checkpoint -X POST -H 'Content-Type: application/json' -d '{"id":"road-base"}'
@@ -133,8 +135,9 @@ node src/mac/trial.ts example 2            # each run needs a new attempt number
 
 - The trial first reads court-main's monthly spend estimate (`spend_limit.month_spend_cents`) from the Sprites API. If there is none, it stops with exit 4 before forking anything. It also stops once the estimate reaches 70¢.
 - Records are written once per attempt. If the attempt number was already used (also when that attempt stopped early with an adjourned page), or a Sprite with one of this run's road names exists, it stops with exit 3 before forking. It also stops with exit 3 if the filed case was edited while the run was starting.
-- Exit 1 means the run failed (including an intake check that gave no answer); exit 5 means a road could not be confirmed deleted. An adjourned or refused case exits 0, and a case filed on the intake screen can then be edited again.
+- Exit 1 means the run failed (including an intake check that gave no answer); exit 5 means a road could not be confirmed deleted. An adjourned or refused case exits 0 (a refused case leaves no records, so its attempt number can be used again), and a case filed on the intake screen can then be edited again.
 - The `example` case (`EXAMPLE_CASE` in `src/night/pipeline.ts`) only runs on a calendar with an event titled `Gym` on 2026-12-27 and an event titled `Blog post due` on 2027-01-02. Without them it writes an "Adjourned: an event picked at intake is no longer on the calendar" page, forks nothing and exits 0; that attempt number is then used up. The full demo timetable is in `test/fixtures/example9.ts`.
+- The pages label the calendar as the demo calendar with fictional events (`src/ui/strings.ts`); change that text before using a real calendar.
 - The verdict page is written to `.local/cases/<date>/verdict.html` on the Mac (`<date>/attempt-<n>` from attempt 2) and to `~/data/cases/` on `court-main`.
 
 ## Evidence from the real runs

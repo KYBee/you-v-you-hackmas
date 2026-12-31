@@ -133,7 +133,7 @@ Promise.race([runTrial(deps, { caseInput, attempt: ATTEMPT }), deadline])
   .then(async (r) => {
     log("done", { ...r, roadsLeft: await api.listNames("road-").catch((e) => [`list failed: ${String(e).slice(0, 80)}`]) });
     // No verdict was given: open the intake screen again so the case can be edited or refiled.
-    if (r.outcome !== "verdict" && arg.startsWith("court:")) await exec("court-main", `rm -f ~/data/cases/${TRIAL}/intake-locked.json`);
+    if ((r.outcome !== "verdict" || r.method === "adjourned") && arg.startsWith("court:")) await exec("court-main", `rm -f ~/data/cases/${TRIAL}/intake-locked.json`);
     if (r.outcome === "intake-check-failed") exitCode = 1;
     if (Object.values(r.roadsDeleted).some((x) => !x)) exitCode = 5;
   })
@@ -141,6 +141,8 @@ Promise.race([runTrial(deps, { caseInput, attempt: ATTEMPT }), deadline])
     exitCode = 1;
     log("error", String(e).slice(0, 400));
     await cleanup();
+    // No verdict here either: let the filed case be edited again.
+    if (arg.startsWith("court:")) await exec("court-main", `rm -f ~/data/cases/${TRIAL}/intake-locked.json`);
   })
   .finally(async () => {
     await exec("court-main", `cd ~/app && node src/night/court-cli.ts unlock ${CASE}`);

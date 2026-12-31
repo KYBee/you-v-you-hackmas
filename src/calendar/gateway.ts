@@ -12,7 +12,7 @@ interface GatewayConnection {
 }
 
 export async function calendarBaseUrl(): Promise<string | null> {
-  const list = (await (await fetch("http://sprite.internal/v1/gateway/list")).json()) as { connections?: GatewayConnection[] };
+  const list = (await (await fetch("http://sprite.internal/v1/gateway/list", { signal: AbortSignal.timeout(30_000) })).json()) as { connections?: GatewayConnection[] };
   const c = (list.connections ?? []).find(
     (x) => (x.display_name === CONNECTOR_NAME || x.provider_account_name === CONNECTOR_NAME) && x.gateway_base_url,
   );
@@ -29,12 +29,17 @@ export async function fetchIcs(): Promise<{ ok: true; text: string } | { ok: fal
   if (!base) return { ok: false, error: `no connector named ${CONNECTOR_NAME} for this sprite` };
   let res: Response;
   try {
-    res = await fetch(`${base}${ICS_PATH}`);
+    res = await fetch(`${base}${ICS_PATH}`, { signal: AbortSignal.timeout(30_000) });
   } catch (e) {
     return { ok: false, error: `gateway unreachable: ${String(e).slice(0, 100)}` };
   }
   if (!res.ok) return { ok: false, error: `gateway answered ${res.status}` };
-  const text = await res.text();
+  let text: string;
+  try {
+    text = await res.text();
+  } catch (e) {
+    return { ok: false, error: `calendar read stopped: ${String(e).slice(0, 100)}` };
+  }
   if (!text.startsWith("BEGIN:VCALENDAR")) return { ok: false, error: "answer is not iCal" };
   return { ok: true, text };
 }

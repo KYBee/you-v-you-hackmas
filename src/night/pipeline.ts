@@ -129,7 +129,7 @@ function checkClaims(x: any) {
   if (!Array.isArray(x?.facts) || !Array.isArray(x?.imagined)) throw new Error("claims shape");
   return {
     facts: x.facts.filter((f: any) => f && ["F1", "F2", "F3"].includes(f.id)),
-    imagined: x.imagined.filter((i: any) => typeof i?.diary === "string" && typeof i?.text === "string").slice(0, 2),
+    imagined: x.imagined.filter((i: any) => typeof i?.diary === "string" && typeof i?.text === "string" && i.text.trim() !== "").slice(0, 2),
   };
 }
 

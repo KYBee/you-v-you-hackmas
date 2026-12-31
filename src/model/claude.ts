@@ -17,6 +17,7 @@ export function parseAnswer<T>(stdout: string): ModelAnswer<T> {
   } catch {
     return { ok: false, data: null, error: "output is not JSON", costUsd: null };
   }
+  if (typeof j !== "object" || j === null) return { ok: false, data: null, error: "output is not a JSON object", costUsd: null };
   const costUsd = typeof j.total_cost_usd === "number" ? j.total_cost_usd : null;
   if (j.is_error) return { ok: false, data: null, error: String(j.subtype ?? j.result ?? "error"), costUsd };
   if (j.structured_output === undefined || j.structured_output === null) {

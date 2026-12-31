@@ -29,7 +29,11 @@ if (cmd === "calendar") {
     console.log(JSON.stringify({ ok: false, error: got.error }));
   } else {
     const { from, to } = window(args[0]);
-    console.log(JSON.stringify({ ok: true, entries: readIcs(got.text, from, to) }));
+    try {
+      console.log(JSON.stringify({ ok: true, entries: readIcs(got.text, from, to) }));
+    } catch (e) {
+      console.log(JSON.stringify({ ok: false, error: String(e).slice(0, 160) }));
+    }
   }
 } else if (cmd === "save") {
   const [caseId, name, kind] = args;

@@ -184,3 +184,9 @@ test("the fallback reasons say so when the other task has no slot in the next 7 
   assert.ok(!page.includes("next fits at none"));
   assert.ok(page.includes(S.noSlot7d));
 });
+
+test("a model output whose last line is not an object is a failed answer, not a crash", async () => {
+  const { parseAnswer } = await import("../src/model/claude.ts");
+  assert.equal(parseAnswer("null").ok, false);
+  assert.equal(parseAnswer("{\"x\":1}\n42").ok, false);
+});

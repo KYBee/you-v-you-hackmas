@@ -132,3 +132,8 @@ test("two events without a UID are both kept", () => {
   const b = vevent({ DTSTAMP: "20261201T000000Z", "DTSTART;TZID=Asia/Seoul": "20261229T150000", "DTEND;TZID=Asia/Seoul": "20261229T160000", SUMMARY: "Two" });
   assert.deepEqual(readIcs(cal(a, b), FROM, TO).map((e) => e.raw).sort(), ["One", "Two"]);
 });
+
+test("a daily event that started too long ago to expand makes the calendar unreadable instead of looking free", () => {
+  const old = vevent({ UID: "old@test", DTSTAMP: "20261201T000000Z", "DTSTART;TZID=Asia/Seoul": "20000101T090000", "DTEND;TZID=Asia/Seoul": "20000101T180000", RRULE: "FREQ=DAILY", SUMMARY: "Old" });
+  assert.throws(() => readIcs(cal(old), FROM, TO), /more than 5000 occurrences/);
+});

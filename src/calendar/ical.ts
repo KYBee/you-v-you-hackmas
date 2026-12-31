@@ -81,7 +81,10 @@ export function readIcs(text: string, from: number, to: number): CalendarEntry[]
       continue;
     }
     const it = ev.iterator();
-    for (let i = 0, next = it.next(); next && i < MAX_OCCURRENCES; i++, next = it.next()) {
+    let i = 0;
+    for (let next = it.next(); next; next = it.next()) {
+      // Stopping early would leave busy time looking free: a calendar we can't expand is unreadable.
+      if (++i > MAX_OCCURRENCES) throw new Error(`a recurring event has more than ${MAX_OCCURRENCES} occurrences before the trial window`);
       const d = ev.getOccurrenceDetails(next);
       const e = entry(d.item.component, d.startDate, d.endDate);
       if (epochOf(next) >= to && e.start >= to) break;
