@@ -20,9 +20,19 @@ export async function calendarBaseUrl(): Promise<string | null> {
 }
 
 export async function fetchIcs(): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
-  const base = await calendarBaseUrl();
+  let base: string | null;
+  try {
+    base = await calendarBaseUrl();
+  } catch (e) {
+    return { ok: false, error: `connector list unreadable: ${String(e).slice(0, 100)}` };
+  }
   if (!base) return { ok: false, error: `no connector named ${CONNECTOR_NAME} for this sprite` };
-  const res = await fetch(`${base}${ICS_PATH}`);
+  let res: Response;
+  try {
+    res = await fetch(`${base}${ICS_PATH}`);
+  } catch (e) {
+    return { ok: false, error: `gateway unreachable: ${String(e).slice(0, 100)}` };
+  }
   if (!res.ok) return { ok: false, error: `gateway answered ${res.status}` };
   const text = await res.text();
   if (!text.startsWith("BEGIN:VCALENDAR")) return { ok: false, error: "answer is not iCal" };

@@ -45,11 +45,11 @@ This was the third of five full runs on Sprites. Imagined points change from run
 
 ## How a case runs
 
-1. **Intake.** You file two tasks: name, minutes (travel included), deadline, how often you've put it off and, optionally, past calendar events of that task. One model call checks that this is an ordinary task the app should handle. Anything about health or medication, legal matters, investing or large sums of money, ending a relationship, judging another person, anything dangerous or illegal, or a hint of self-harm is not filed.
+1. **Intake.** You file two tasks: name, minutes (travel included), deadline, how often you've put it off and, optionally, past calendar events of that task. One model call checks that this is an ordinary task the app should handle. The model is asked to refuse anything about health or medication, legal matters, investing or large sums of money, ending a relationship, judging another person, anything dangerous or illegal, or a hint of self-harm; a refused case is not filed.
 2. **Evidence.** `court-main` reads the calendar through the connector and turns each entry into a numbered exhibit (E1, E2, …).
-3. **Two roads.** Two Sprites are forked from the checkpoint `road-base`, which holds only Node and the Sprite image's Claude Code (2.1.286 when tested) with auto-updates off. Each road imagines its side's tomorrow as three moments and writes a ten-minute starter note. After both days are revealed, each side picks fact issues, makes up to two imagined claims and may object to one of the other side's.
-4. **Judge.** Code computes the facts. A judge model hears only the imagined claims, twice, in reverse order the second time. It sees each claim, the imagined entry it cites and any objection. It is not given the calendar, the scores or which side made a claim; claims and entries are model-written text, so they can still mention a task or a diary id.
-5. **Re-check.** The calendar is read again. If an entry changed, the scores and the verdict are recomputed on the new calendar, including a deadline taken from a calendar event that moved; claims that leaned on a changed entry score 0. If the deadline event was deleted, the first read's deadline stays.
+3. **Two roads.** Two Sprites are forked from the checkpoint `road-base`, which holds only Node and the Sprite image's Claude Code (2.1.286 when tested); each model run starts it with auto-updates off. Each road imagines its side's tomorrow as three moments and writes a ten-minute starter note. After both days are revealed, each side picks fact issues, makes up to two imagined claims and may object to one of the other side's. Objections go to the judge only; the page does not show them.
+4. **Judge.** Code computes the facts. A judge model hears only the imagined claims, twice (a claim whose cited entry fails the code checks never reaches it), in reverse order the second time. It sees each claim, the imagined entry it cites and any objection. It is not given the calendar, the scores or which side made a claim; claims and entries are model-written text, so they can still mention a task or a diary id.
+5. **Re-check.** The calendar is read again. If an entry changed (moved, renamed or deleted), the scores and the verdict are recomputed on the new calendar, including a deadline taken from a calendar event that moved; claims that leaned on a changed entry score 0. If the deadline event was deleted, the first read's deadline stays. If a past event picked at intake is gone, court is adjourned and the case must be filed again.
 6. **Verdict.** One task, its time slot, the score before and after the trial, three sentences of reasons, and when the other task fits next.
 
 ### What runs where
@@ -78,21 +78,21 @@ The labels differ in border and type, not just colour, so they stay apart in bla
 
 | Part | Points | How |
 |---|---|---|
-| Room in the day | 20 | Longest free slot (07:00–22:30, 15 minutes kept around each busy event; all-day, free and cancelled entries take no time) minus the task's length: 60+ min → 20, 30+ → 14, 0+ → 8 |
+| Room in the day | 20 | Longest free slot (07:00–22:30, 15 minutes kept around each busy event; all-day, free and cancelled entries take no time; on the deadline day, only time before the deadline) minus the task's length: 60+ min → 20, 30+ → 14, 0+ → 8 |
 | What waiting costs | 25 | Days from the trial day to the deadline: 0 or past → 25, 1–2 → 20, 3–7 → 12, 8–14 → 6 |
 | Times postponed | 15 | 0 → 0, 1 → 5, 2 → 10, 3+ → 15 |
-| Fact: tomorrow is the last chance | 15 | Later days (to the deadline, or 7 days) on which the task still fits: 0 → 15, 1 → 10, 2 → 5 |
+| Fact: tomorrow is the last chance | 15 | Later days (up to the deadline or 7 days, whichever is sooner) on which the task still fits: 0 → 15, 1 → 10, 2 → 5 |
 | Fact: the other task can wait | 10 | The other task fits on at least one later day |
 | Fact: not done lately | 5 | Only with past events you picked; the last one is more than 7 days back |
 | Imagined claims | ≤ 10 | 5 each, only if the judge accepts it both times with a quote copied from the cited entry |
 
-A fact only counts if that side's advocate raises it; raising one that turns out false costs nothing. If only one task fits tomorrow, it wins. If both fit and the totals are less than 5 points apart, the shorter task wins. If neither fits, the more urgent one gets 15 minutes (the other one, if only it has 15 free minutes). Otherwise court is adjourned.
+A fact only counts if that side's advocate raises it; raising one that turns out false costs nothing. If only one task fits tomorrow, it wins. If both fit and the totals are less than 5 points apart, the shorter task wins (the first listed one if they are equally long). If neither fits, the more urgent one gets 15 minutes (the other one, if only it has 15 free minutes). Otherwise court is adjourned.
 
 ## Safety and permissions
 
 - **Roads** have no secrets on disk, no automations, no services of ours, a private URL and a $0.50 spend limit. Their internet is narrowed to `api.anthropic.com`. From a road we checked that calling the connector is refused (403); running commands on, creating and checkpointing `court-main` or other Sprites are refused (403); the other road and the Sprites API are unreachable; and a road cannot change its own network policy (403). Deleting another Sprite was only tried on a name that does not exist (404), so that check is not conclusive.
 - **The Claude login token** lives in one owner-only file on `court-main`. For a road it is piped in for a single run and exists only in that process's environment.
-- **The model has no tools.** Built-in tools, MCP servers, slash commands, skills and auto-loaded settings are off; the only tool left is the structured-answer one. Every answer must match a JSON schema.
+- **The model has no tools.** Built-in tools, MCP servers, slash commands, skills and auto-loaded settings are off; the only tool left is the structured-answer one. Claude Code is given a JSON schema for each answer, and the app checks the fields it uses; any other answer counts as a failure.
 - **Calendar connector:** only Sprites whose name starts with `court-main`, only the path `/basic.ics`; other paths are refused (403) and writes are refused (405).
 - **The intake screen** is a private Sprite service: without signing in to Fly.io the URL redirects to the login page.
 - Calendar titles you send to the model go to the model provider. That is one reason the demo uses a fictional calendar.
@@ -104,17 +104,17 @@ A fact only counts if that side's advocate raises it; raising one that turns out
 - **No nightly schedule is switched on.** The 01:00 / 04:00 / 06:30 runs are not installed; each trial so far was started by hand or by a one-time scheduled job on the Mac mini.
 - The Mac mini must be on for a trial: it runs the trial steps and the scoring, and the Sprites alone cannot fork their own roads.
 - If a fork fails, the court gives a summary judgment on the evidence alone.
-- The reasons check rejects reasons that add numbers, that don't name the winner in the first sentence or that say the other task wins; it cannot catch every new fact written without numbers.
+- The reasons check rejects reasons that add numbers not in the facts, that don't name the winner in the first sentence, or that put "wins", "won", "is chosen" or "gets the slot" right after the other task's name; it cannot catch every new fact written without numbers. A rejected answer is replaced by a fixed template.
 - Times are in Asia/Seoul (`src/court/config.ts`). All-day entries never block time, even busy ones such as a trip.
 - One user, two choices, English screens.
 
 ## Run it
 
-Needs Node 26+, `flyctl` 0.5.34+ logged in to a Sprites 2 organization (add `-o <org>` to the `fly sprites` commands), and a Claude subscription. The Mac-side scripts use the organization `personal`; set `FLY_ORG=<org>` to use another.
+Needs Node 26+, Python 3 (for the connector script), `flyctl` 0.5.34+ logged in to a Sprites 2 organization (add `-o <org>` to the `fly sprites` commands), and a Claude subscription. The Mac-side scripts use the organization `personal`; set `FLY_ORG=<org>` to use another.
 
 ```sh
 npm ci
-npm test                                   # 68 tests, no network
+npm test                                   # 74 tests, no network
 fly sprites create court-main --skip-console --max-cpus 1 --max-ram-gb 2
 # make the clean checkpoint before any secret, service or automation exists:
 fly sprites api -s court-main /checkpoint -X POST -H 'Content-Type: application/json' -d '{"id":"road-base"}'
@@ -132,7 +132,7 @@ node src/mac/trial.ts example 2            # each run needs a new attempt number
 ```
 
 - The trial first reads court-main's monthly spend estimate (`spend_limit.month_spend_cents`) from the Sprites API. If there is none, it stops with exit 4 before forking anything. It also stops once the estimate reaches 70¢.
-- Records are written once per attempt. If the attempt number was already used, or a Sprite with one of this run's road names exists, it stops with exit 3 before forking.
+- Records are written once per attempt. If the attempt number was already used (also when that attempt stopped at a calendar error), or a Sprite with one of this run's road names exists, it stops with exit 3 before forking.
 - The `example` case (`EXAMPLE_CASE` in `src/night/pipeline.ts`) only runs on a calendar with an event titled `Gym` on 2026-12-27 and an event titled `Blog post due` on 2027-01-02. Without them it stops with a `no exhibit` error (exit 1). The full demo timetable is in `test/fixtures/example9.ts`.
 - The verdict page is written to `.local/cases/<date>/verdict.html` on the Mac (`<date>/attempt-<n>` from attempt 2) and to `~/data/cases/` on `court-main`.
 
@@ -140,7 +140,7 @@ node src/mac/trial.ts example 2            # each run needs a new attempt number
 
 Short English summary of [docs/checks.md](docs/checks.md) (Korean, with dates):
 
-- **Five full runs on Sprites, Dec 28–30.** Each forked two roads from `road-base`, made 12 model calls (11 plus the intake check in the fifth) in about two minutes and deleted both roads. The fifth was started by a one-time scheduled job with no one at the keyboard, and the Sprite list was confirmed empty afterwards.
+- **Five full runs on Sprites, Dec 28–30.** Each forked two roads from `road-base`, made 12 model calls (11 plus the intake check in the fifth) in about two minutes and deleted both roads. The fifth was started by a one-time scheduled job with no one at the keyboard, and afterwards no road Sprites were left in the list.
 - **Roads are short-lived and capped.** In the third and fourth runs the roads were up for 71–94 seconds. Forks do not inherit a spend limit, so each road gets its own $0.50 limit.
 - **The connector** read the demo calendar (9 events); other paths were refused (403) and writes were refused (405).
 - **From inside a road:** no usable connector (a direct call is 403); exec, create and checkpoint on other Sprites are 403; changing its own network policy is 403 `network_policy_read_only`; other roads and the Sprites API are unreachable.
@@ -148,7 +148,7 @@ Short English summary of [docs/checks.md](docs/checks.md) (Korean, with dates):
 
 ## Built with
 
-Claude Code (Claude Opus 5.5) wrote the code. OpenAI Codex did a read-only review. In the app, Claude Sonnet plays the two roads and screens intake, and Claude Opus is the judge and writes the reasons. Libraries: [ical.js](https://github.com/kewisch/ical.js) (MPL-2.0); dev: TypeScript, Playwright.
+Claude Code (Claude Opus 5.5) wrote the code. OpenAI Codex did a read-only review. Code comments that say "brief §N" point to the private design brief, which is not in this repo. In the app, Claude Sonnet plays the two roads and screens intake, and Claude Opus is the judge and writes the reasons. Libraries: [ical.js](https://github.com/kewisch/ical.js) (MPL-2.0); dev: TypeScript, Playwright.
 
 ## License
 

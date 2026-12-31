@@ -124,9 +124,11 @@ async function main() {
     await destroyAndConfirm(old);
   }
   const deadline = new Promise<never>((_, rej) => setTimeout(() => rej(new Error("45-minute limit")), LIMIT_MS));
+  let code = 0;
   try {
     await Promise.race([run(names), deadline]);
   } catch (e) {
+    code = 1;
     log("error", String(e).slice(0, 300));
   } finally {
     for (const n of names) if (await api.get(n)) await destroyAndConfirm(n);
@@ -134,7 +136,7 @@ async function main() {
     log("finish", { roadsLeft: remaining, minutes: Math.round((Date.now() - started) / 60000) });
     const record = JSON.stringify(events, null, 2);
     await exec("court-main", `mkdir -p ~/data/smoke/${stamp} && cat > ~/data/smoke/${stamp}/log.json`, record);
-    process.exit(0);
+    process.exit(code || (remaining.some((n) => names.includes(n)) ? 5 : 0));
   }
 }
 

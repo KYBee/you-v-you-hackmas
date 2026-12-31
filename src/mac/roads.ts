@@ -67,14 +67,16 @@ export async function prepareRoad(name: string, log: Log, files: Record<string, 
     throw new Error(`probe failed for ${name}`);
   }
   for (const [path, body] of Object.entries(files)) {
-    await exec(name, `cat > ${path} && chmod 700 ${path}`, body);
+    const up = await exec(name, `cat > ${path} && chmod 700 ${path}`, body);
+    if (up.code !== 0) throw new Error(`upload of ${path} to ${name} failed (exit ${up.code})`);
   }
 }
 
 /** Runs one model job file on a road, with the Claude token piped in for that run only. */
 export async function roadJob(name: string, job: object, tag: string, timeoutMs = 300_000) {
   const path = `/tmp/job-${tag}.json`;
-  await exec(name, `cat > ${path}`, JSON.stringify(job));
+  const up = await exec(name, `cat > ${path}`, JSON.stringify(job));
+  if (up.code !== 0) throw new Error(`upload of ${path} to ${name} failed (exit ${up.code})`);
   return pipeSecret(TOKEN_PATH, name, ["node", "/tmp/run-job.mjs", path], timeoutMs);
 }
 

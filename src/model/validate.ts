@@ -35,8 +35,11 @@ export function reasonsOk(sentences: string[], facts: string, winner: string | n
   const text = sentences.join(" ").toLowerCase();
   if (winner && !sentences[0].toLowerCase().includes(winner.toLowerCase())) return false;
   if (loser) {
-    const l = loser.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    if (new RegExp(`${l}\\s+(wins|won|is chosen|gets the slot)`).test(text)) return false;
+    const re = (x: string) => x.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // Take the winner's name out first, so a loser named "Gym" is not found inside "Morning Gym wins".
+    const inside = winner && winner.toLowerCase().includes(loser.toLowerCase());
+    const rest = inside ? text.replace(new RegExp(re(winner), "g"), " ") : text;
+    if (new RegExp(`${re(loser)}\\s+(wins|won|is chosen|gets the slot)`).test(rest)) return false;
   }
   return true;
 }

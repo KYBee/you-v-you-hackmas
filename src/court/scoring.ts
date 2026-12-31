@@ -298,19 +298,25 @@ export function decide(
     scores,
     bothPossible: bothFit(trialDate, exhibits, a, b),
   };
+  // Who wins on these totals when both fit: a gap of closeMargin or more, else the shorter task, then the first listed.
+  const shorter: RoadId = b.minutes < a.minutes ? "B" : "A";
+  const byPoints = (gapAoverB: number): RoadId => (Math.abs(gapAoverB) >= COURT.closeMargin ? (gapAoverB > 0 ? "A" : "B") : shorter);
   const finish = (winner: RoadId | null, slot: Slot | null, rule: Verdict["reasonRule"], extra: Partial<Verdict> = {}): Verdict => {
     const loser: RoadId | null = winner === null ? null : winner === "A" ? "B" : "A";
-    const preLeader: RoadId | null =
-      scores.A.pre.total === scores.B.pre.total ? null : scores.A.pre.total > scores.B.pre.total ? "A" : "B";
+    const preLeader = byPoints(scores.A.pre.total - scores.B.pre.total);
     // Only when the pre-trial leader lost: by points (upheld facts, accepted imagined claims) or by a rule.
-    const flipped = winner !== null && preLeader !== null && preLeader !== winner;
+    const flipped = winner !== null && preLeader !== winner;
+    const withoutImagined = (w: RoadId) => {
+      const gap = scores[w].total - scores[w].imaginedPoints - scores[w === "A" ? "B" : "A"].total;
+      return byPoints(w === "A" ? gap : -gap);
+    };
     const changedBy: ChangeCause[] = !flipped
       ? []
       : rule === 2
         ? [
             ...scores[winner].facts.filter((f) => f.points > 0).map((f) => f.fact),
-            // Imagined claims count as a cause only when the winner would not have passed without them.
-            ...(scores[winner].imaginedPoints > 0 && scores[winner].total - scores[winner].imaginedPoints <= scores[loser!].total ? (["imagined"] as const) : []),
+            // Imagined claims count as a cause only when the winner would not have won without them.
+            ...(scores[winner].imaginedPoints > 0 && withoutImagined(winner) !== winner ? (["imagined"] as const) : []),
           ]
         : rule === 1
           ? ["fit"]
@@ -340,7 +346,7 @@ export function decide(
   if (fitA && fitB) {
     const diff = scores.A.total - scores.B.total;
     if (Math.abs(diff) >= COURT.closeMargin) return diff > 0 ? finish("A", fitA, 2) : finish("B", fitB, 2);
-    const w: RoadId = b.minutes < a.minutes ? "B" : "A"; // shorter, then first listed
+    const w = shorter;
     return finish(w, w === "A" ? fitA : fitB, 3, { close: true });
   }
 

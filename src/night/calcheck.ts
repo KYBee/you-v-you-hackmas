@@ -21,7 +21,9 @@ const other = await fetch(`${base}/other.ics`);
 const write = await fetch(`${base}${ICS_PATH}`, { method: "POST", body: "x" });
 
 console.log(`calendar entries 12-20..01-10: ${entries.length} (Work occurrences: ${work})`);
-console.log(`other path: HTTP ${other.status}${other.ok ? " (NOT refused)" : " (refused)"}`);
-console.log(`write request: HTTP ${write.status}${write.ok ? " (NOT refused)" : " (refused)"}`);
-const pass = entries.length === 9 && work === 4 && !other.ok && !write.ok;
+// A refusal means the connector's policy answered: 403 for another path, 405 for a write. A 500 is not a refusal.
+console.log(`other path: HTTP ${other.status}${other.status === 403 ? " (refused)" : " (NOT the expected 403)"}`);
+console.log(`write request: HTTP ${write.status}${write.status === 405 ? " (refused)" : " (NOT the expected 405)"}`);
+const pass = entries.length === 9 && work === 4 && other.status === 403 && write.status === 405;
 console.log(pass ? "OK Demo calendar is connected" : "CHECK the numbers above");
+process.exit(pass ? 0 : 1);

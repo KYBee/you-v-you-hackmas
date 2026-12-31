@@ -4,7 +4,7 @@
 // usage: node src/mac/localrun.ts
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +28,7 @@ function run<T>(label: string, job: Job, check?: (d: any) => T): T | null {
     const dir = mkdtempSync(join(tmpdir(), "yvy-local-"));
     writeFileSync(join(dir, "job.json"), JSON.stringify(job));
     const r = spawnSync("node", [join(root, "scripts/run-job.mjs"), join(dir, "job.json")], { input: "", encoding: "utf8", timeout: 600_000 });
+    rmSync(dir, { recursive: true, force: true });
     const ans = parseAnswer<any>(r.stdout ?? "");
     if (!ans.ok) {
       console.log(`  ${label} attempt ${attempt}: ${ans.error}`);

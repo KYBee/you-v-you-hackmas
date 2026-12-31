@@ -27,12 +27,18 @@ export class CaseStore {
     return join(this.root, "cases", caseId);
   }
 
+  /** A record file inside the case folder; names like "02-exhibits" only, so nothing lands outside it. */
+  file(caseId: string, name: string): string {
+    if (!/^[0-9]{2}-[a-z]+$/.test(name)) throw new Error(`bad record name: ${name}`);
+    return join(this.dir(caseId), `${name}.json`);
+  }
+
   has(caseId: string, name: string): boolean {
-    return existsSync(join(this.dir(caseId), `${name}.json`));
+    return existsSync(this.file(caseId, name));
   }
 
   read<T>(caseId: string, name: string): Stored<T> | null {
-    const p = join(this.dir(caseId), `${name}.json`);
+    const p = this.file(caseId, name);
     if (!existsSync(p)) return null;
     return JSON.parse(readFileSync(p, "utf8")) as Stored<T>;
   }
@@ -47,7 +53,7 @@ export class CaseStore {
     const doc: Stored<T> = { format: FORMAT_VERSION, kind, savedAt: new Date().toISOString(), data };
     const tmp = join(dir, `.${name}.${randomUUID()}.tmp`);
     writeFileSync(tmp, JSON.stringify(doc, null, 2) + "\n", { flag: "wx" });
-    const target = join(dir, `${name}.json`);
+    const target = this.file(caseId, name);
     if (existsSync(target)) {
       rmSync(tmp);
       return this.read<T>(caseId, name)!;
@@ -70,29 +76,5 @@ export class CaseStore {
       return null;
     }
     return () => rmSync(p, { force: true });
-  }
-}
-
-export interface Stage<T = unknown> {
-  name: string; // e.g. "02-exhibits"
-  kind: string;
-  run: () => Promise<T>;
-}
-
-/**
- * Runs the stages in order, skipping any already saved, so a rerun picks up
- * after the last finished one. Returns "locked" if another run is going.
- */
-export async function runStages(store: CaseStore, caseId: string, stages: Stage[]): Promise<"done" | "locked"> {
-  const release = store.lock(caseId);
-  if (!release) return "locked";
-  try {
-    for (const s of stages) {
-      if (store.has(caseId, s.name)) continue;
-      store.writeOnce(caseId, s.name, s.kind, await s.run());
-    }
-    return "done";
-  } finally {
-    release();
   }
 }

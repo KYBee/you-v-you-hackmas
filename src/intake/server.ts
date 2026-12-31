@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { COURT } from "../court/config.ts";
 import { buildExhibits } from "../court/exhibits.ts";
 import { intakeAdvice } from "../court/scoring.ts";
-import { addDays, localDate, localHHMM } from "../court/time.ts";
+import { addDays, localDate, localHHMM, zoned } from "../court/time.ts";
 import { fetchIcs } from "../calendar/gateway.ts";
 import { readIcs, type CalendarEntry } from "../calendar/ical.ts";
 import { window } from "../court/exhibits.ts";
@@ -104,7 +104,7 @@ async function form(trialDate: string, load: CalendarLoader, message = ""): Prom
   } catch (e) {
     calErr = String(e).slice(0, 120);
   }
-  const dayStart = Date.parse(`${trialDate}T00:00:00+09:00`);
+  const dayStart = zoned(trialDate, 0, tz);
   const future = entries.filter((e) => e.end > dayStart);
   const past = entries.filter((e) => e.end <= dayStart);
   const existing: CaseInput | null = existsSync(intakePath(trialDate)) ? JSON.parse(readFileSync(intakePath(trialDate), "utf8")) : null;

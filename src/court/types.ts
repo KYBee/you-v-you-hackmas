@@ -25,7 +25,6 @@ export type Exhibit = CalendarExhibit | StatementExhibit;
 
 export interface Road {
   id: RoadId;
-  taskId: string;
   name: string;
   minutes: number; // 15..180, travel included
   deadline: number | null; // epoch ms; date-only deadlines are 22:30 that day

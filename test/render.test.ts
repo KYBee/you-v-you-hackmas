@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { hold } from "../src/court/trial.ts";
 import { dayLabel, withDayLabels } from "../src/ui/dates.ts";
 import { renderAdjourned, renderPage } from "../src/ui/render.ts";
-import { TRIAL, briefs, diaries, exhibits, judgeAcceptAll, roads } from "./fixtures/example9.ts";
+import { TRIAL, at, briefs, diaries, exhibits, judgeAcceptAll, roads } from "./fixtures/example9.ts";
+import { S } from "../src/ui/strings.ts";
 
 // The three sentences the reasons call returned in the third run on Sprites.
 const saved = [
@@ -14,7 +15,7 @@ const saved = [
   "Gym's claims were rejected, as 3 later days have room for its 100 minutes, Blog draft fits on no later day, and the calendar has an event on 2026-12-27.",
 ];
 
-function draw(reasons: string[]): string {
+function draw(reasons: string[], over: Record<string, unknown> = {}): string {
   const { a, b } = roads();
   const br = briefs();
   const text = (id: string) => diaries.find((d) => d.id === [...br.a.imagined, ...br.b.imagined].find((c) => c.id === id)!.diary)!.text;
@@ -29,7 +30,7 @@ function draw(reasons: string[]): string {
     flags: Object.fromEntries(h.flags),
     briefs: { A: br.a, B: br.b },
     objections: { A: null, B: null },
-    verdict: h.verdict,
+    verdict: { ...h.verdict, ...over },
     reasons,
     starter: ["Blog draft: first 10 minutes", "Deadline is 2027-01-02 22:30."],
     forkedFrom: "court-main @ road-base",
@@ -62,4 +63,11 @@ test("the page shows each reason on its own row and no raw date outside Sprite n
 test("reasons are still escaped, and the adjourned page shows the day label", () => {
   assert.ok(draw(["<b>2026-12-29</b>"]).includes("<li>&lt;b&gt;Tue, Dec 29&lt;/b&gt;</li>"));
   assert.ok(renderAdjourned("2026-12-29", "Adjourned").includes("The court rules · Tue, Dec 29"));
+});
+
+test("the other task's next slot is marked when it falls after that task's deadline", () => {
+  // If the gym had won, the blog (due Jan 2) would next fit on Jan 3.
+  const html = draw(saved, { winner: "A", alsoToday: null, loserNext: { start: at("2027-01-03", "07:00"), end: at("2027-01-03", "09:00") } });
+  assert.match(html, /Sun, Jan 3, 07:00–09:00 \(after its deadline\)/);
+  assert.doesNotMatch(draw(saved), new RegExp(S.afterDeadline.replace(/[()]/g, "\\$&")));
 });

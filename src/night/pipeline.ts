@@ -61,6 +61,8 @@ export function validateCase(c: CaseInput): string[] {
     else if (d.kind === "event" && (!isDate(d.date) || typeof d.raw !== "string" || !d.raw)) errs.push(`${side}: pick the deadline event`);
     if (!Array.isArray(r.pastEvents) || r.pastEvents.some((p) => !isDate(p?.date) || typeof p?.raw !== "string" || !p.raw)) errs.push(`${side}: past events`);
   }
+  const [na, nb] = [c?.roads?.A?.name, c?.roads?.B?.name];
+  if (typeof na === "string" && typeof nb === "string" && na.trim() && na.trim().toLowerCase() === nb.trim().toLowerCase()) errs.push("the two tasks need different names");
   return errs;
 }
 
@@ -72,6 +74,9 @@ export const EXAMPLE_CASE: CaseInput = {
     B: { name: "Blog draft", minutes: 120, deadline: { kind: "event", raw: "Blog post due", date: "2027-01-02" }, postponed: 0, pastEvents: [] },
   },
 };
+
+/** A record could not be stored on court-main. */
+class RecordError extends Error {}
 
 /** The two road Sprites of one run; cleanup deletes only these. */
 export const roadNamesFor = (trialDate: string, attempt: number): string[] => [`road-a-${trialDate}-${attempt}`, `road-b-${trialDate}-${attempt}`];
@@ -89,7 +94,9 @@ export function refreshDeadline(r: Road, night: Exhibit[], morning: Exhibit[]): 
   const uid = (x: CalendarExhibit) => (x.key ? x.key.slice(0, x.key.lastIndexOf("|")) : `#${x.id}`);
   const before = cal(night).find((x) => x.id === r.deadlineExhibit);
   const same = cal(morning).find((x) => x.id === r.deadlineExhibit);
-  const moved = before ? cal(morning).filter((x) => uid(x) === uid(before)) : [];
+  // Same event, new day: other occurrences of a recurring event keep their night keys, so skip those.
+  const nightKeys = new Set(cal(night).map((x) => x.key));
+  const moved = before ? cal(morning).filter((x) => uid(x) === uid(before) && !nightKeys.has(x.key)) : [];
   const e = same ?? (moved.length === 1 ? moved[0] : undefined);
   return e ? { ...r, deadline: eventDeadline(e) } : r;
 }
@@ -106,7 +113,6 @@ export function resolveRoads(c: CaseInput, exhibits: Exhibit[]): { a: Road; b: R
     }
     return {
       id,
-      taskId: r.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
       name: r.name,
       minutes: r.minutes,
       deadline,
@@ -154,7 +160,7 @@ export interface RunOptions {
 }
 
 export interface TrialResult {
-  outcome: "verdict" | "adjourned-calendar" | "rejected-intake";
+  outcome: "verdict" | "adjourned-calendar" | "adjourned-picked-event" | "rejected-intake";
   method?: string;
   notices: string[];
   winner?: string | null;
@@ -229,8 +235,20 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
   if (entries.length === 0) notices.push(S.emptyCalendar);
 
   const exhibits = buildExhibits(TRIAL, entries, statementFor({ name: c.roads.A.name, postponed: c.roads.A.postponed } as Road, { name: c.roads.B.name, postponed: c.roads.B.postponed } as Road));
-  const { a, b } = resolveRoads(c, exhibits);
-  log("exhibits", exhibits.map((e) => `${e.id} ${e.raw}`));
+  let roads: { a: Road; b: Road };
+  try {
+    roads = resolveRoads(c, exhibits);
+  } catch (e) {
+    // A deadline or past event picked at intake is no longer on the calendar: adjourn, nothing is forked.
+    if (!String(e).includes("no exhibit")) throw e;
+    notices.push(S.pickedEventGone);
+    await deps.save("10-verdict", "verdict", { method: "adjourned", reason: "picked-event-gone", notices });
+    await deps.writePage(renderAdjourned(TRIAL, S.pickedEventGone));
+    return { outcome: "adjourned-picked-event", method: "adjourned", notices, roadsDeleted, calls };
+  }
+  const { a, b } = roads;
+  // Exhibit ids only: calendar titles stay out of the run log.
+  log("exhibits", exhibits.map((e) => e.id));
 
   const intake = c.screened
     ? { decision: c.screened.decision, selfHarmSignal: false }
@@ -248,6 +266,10 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
 
   // ---- two roads ----
   const roadNames = roadNamesFor(TRIAL, attempt);
+  const saveRecord = (name: string, kind: string, data: unknown) =>
+    deps.save(name, kind, data).catch((e) => {
+      throw new RecordError(`${name}: ${String(e).slice(0, 200)}`);
+    });
   let diaries: DiaryEntry[] = [];
   let briefs: { a: Brief; b: Brief } | null = null;
   const starters: Record<RoadId, string[]> = { A: [], B: [] };
@@ -274,7 +296,7 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
     );
     if (lived.some((d) => d === null)) throw new Error("a road did not come back with a diary");
     diaries = lived.flat() as DiaryEntry[];
-    await deps.save("03-diaries", "diary", diaries);
+    await saveRecord("03-diaries", "diary", diaries);
 
     const st = await Promise.all(
       sides.map(([s, n, own]) =>
@@ -286,7 +308,7 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
     );
     starters.A = st[0]?.lines ?? [];
     starters.B = st[1]?.lines ?? [];
-    await deps.save("04-starters", "starter", starters);
+    await saveRecord("04-starters", "starter", starters);
 
     const cl = await Promise.all(
       sides.map(([s, n, own, other]) =>
@@ -304,7 +326,7 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
       imagined: x.imagined.map((y, i) => ({ id: `${s}-C${i + 1}`, diary: y.diary, text: y.text })),
     });
     briefs = { a: toBrief("A", cl[0]!), b: toBrief("B", cl[1]!) };
-    await deps.save("05-claims", "claim", { briefs, notes: { A: cl[0]!.facts, B: cl[1]!.facts } });
+    await saveRecord("05-claims", "claim", { briefs, notes: { A: cl[0]!.facts, B: cl[1]!.facts } });
 
     const ob = await Promise.all(
       sides.map(([s, n, own]) => {
@@ -317,8 +339,10 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
     );
     objections.A = ob[0]?.claimId ? ob[0] : null;
     objections.B = ob[1]?.claimId ? ob[1] : null;
-    await deps.save("06-objections", "objection", objections);
+    await saveRecord("06-objections", "objection", objections);
   } catch (e) {
+    // A record that court-main could not store is not a road failure: stop the run (roads are still deleted below).
+    if (e instanceof RecordError) throw e;
     log("roads-error", String(e).slice(0, 300));
     // §10: a road failed after one retry → summary judgment on the 60 points only.
     briefs = null;
@@ -392,7 +416,6 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
   const v = hearing.verdict;
   // Without briefs the court rules on the evidence alone; a 15-minute ruling or an adjournment keeps its own method.
   const method = !briefs && v.method === "full" ? "summary" : v.method;
-  if (v.alsoToday) notices.push(S.bothToday);
 
   // ---- reasons ----
   const winner = v.winner ? (v.winner === "A" ? a : b) : null;
@@ -404,7 +427,8 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
     ...[...v.scores.A.facts, ...v.scores.B.facts].map(
       (f) => `Fact issue raised by ${f.road === "A" ? a.name : b.name}, "${({ F1: "tomorrow is the last chance", F2: "the other task can wait", F3: "not done lately" } as const)[f.fact]}": ${f.points > 0 ? "upheld" : "rejected"}. ${f.sentence}`,
     ),
-    loser ? `${loser.name} next fits: ${fmt(v.loserNext)}.` : "",
+    // Same slot as the page shows: today if the day opened up, otherwise the next fit.
+    loser ? (v.alsoToday ? `${loser.name} also fits today: ${fmt(v.alsoToday)}.` : `${loser.name} next fits: ${fmt(v.loserNext)}${v.loserNext && loser.deadline !== null && v.loserNext.end > loser.deadline ? ", after its deadline" : ""}.`) : "",
     v.close ? "The totals were within 5 points, so the shorter task wins." : "",
     ...notices,
   ].join("\n");
@@ -415,7 +439,7 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
     : [
         `${winner ? `${winner.name} wins` : "Court is adjourned"}.`,
         `Before the trial the scores were ${v.scores.A.pre.total} and ${v.scores.B.pre.total}; after it, ${v.scores.A.total} and ${v.scores.B.total}.`,
-        loser ? `${loser.name} next fits at ${fmt(v.loserNext)}.` : "No task fits today.",
+        loser ? (v.alsoToday ? `${loser.name} also fits today at ${fmt(v.alsoToday)}.` : `${loser.name} next fits at ${fmt(v.loserNext)}.`) : "No task fits today.",
       ];
   if (!good) log("reasons-template", "model reasons missing or added new numbers");
 

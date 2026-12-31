@@ -126,3 +126,9 @@ test("§9: Work recurring Mon-Wed from 12-29 to 01-05 expands to four days; the 
 test("not iCal: throws", () => {
   assert.throws(() => readIcs("<html>nope</html>", FROM, TO));
 });
+
+test("two events without a UID are both kept", () => {
+  const a = vevent({ DTSTAMP: "20261201T000000Z", "DTSTART;TZID=Asia/Seoul": "20261229T120000", "DTEND;TZID=Asia/Seoul": "20261229T130000", SUMMARY: "One" });
+  const b = vevent({ DTSTAMP: "20261201T000000Z", "DTSTART;TZID=Asia/Seoul": "20261229T150000", "DTEND;TZID=Asia/Seoul": "20261229T160000", SUMMARY: "Two" });
+  assert.deepEqual(readIcs(cal(a, b), FROM, TO).map((e) => e.raw).sort(), ["One", "Two"]);
+});

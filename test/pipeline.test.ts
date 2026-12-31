@@ -118,6 +118,9 @@ test("reasons that name the loser as winner or add facts with numbers are replac
   assert.equal(reasonsOk(["Gym wins.", "The owner injured their knee.", "The blog is finished."], facts, "Blog draft", "Gym"), false);
   assert.equal(reasonsOk(["Blog draft wins tonight.", "It had 400 readers.", "Ok."], facts, "Blog draft", "Gym"), false);
   assert.equal(reasonsOk(["Blog draft takes 20:15.", "The deadline leaves no other evening.", "Gym can wait."], facts, "Blog draft", "Gym"), true);
+  // A loser's name inside the winner's name is not "the loser wins"; the other way round it still is.
+  assert.equal(reasonsOk(["Morning Gym wins the slot.", "It fits.", "Gym can wait."], "", "Morning Gym", "Gym"), true);
+  assert.equal(reasonsOk(["Gym takes it.", "Gym class wins.", "Ok."], "", "Gym", "Gym class"), false);
 });
 
 test("a deadline event that moves overnight moves the deadline: the blog's wait score uses the new day", async () => {
@@ -136,4 +139,24 @@ test("a road fails and neither task fits: the 15-minute ruling keeps its method 
   assert.equal(r.method, "short");
   assert.ok(rec.pages[0].includes(S.short));
   assert.ok(rec.pages[0].includes(S.summary));
+});
+
+test("an event picked at intake is gone by the night run: the court adjourns and forks nothing", async () => {
+  const gone = entries.filter((e) => e.raw !== "Blog post due");
+  const { deps, rec } = baseDeps(gone);
+  const r = await runTrial(deps, { caseInput: EXAMPLE_CASE, attempt: 9 });
+  assert.equal(r.outcome, "adjourned-picked-event");
+  assert.equal(rec.prepared.length, 0);
+  assert.ok(rec.pages[0].includes(S.pickedEventGone));
+});
+
+test("a record court-main can't store stops the run instead of passing for a failed road; roads are still deleted", async () => {
+  const { deps, rec } = makeDeps({
+    async save(name) {
+      if (name === "03-diaries") throw new Error("disk full");
+    },
+  });
+  await assert.rejects(runTrial(deps, { caseInput: EXAMPLE_CASE, attempt: 9 }), /03-diaries: Error: disk full/);
+  assert.deepEqual(rec.destroyed.sort(), rec.prepared.sort());
+  assert.equal(rec.prepared.length, 2);
 });

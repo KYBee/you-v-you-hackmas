@@ -138,7 +138,7 @@ ${KNIT_TOP}
   <p class="changed">${S.changedBy}: ${v.changedBy.length ? v.changedBy.map((f) => esc(f in S.factNames ? S.factNames[f as keyof typeof S.factNames] : S.causeNames[f as keyof typeof S.causeNames])).join(" · ") : S.nothingChanged}</p>
 </section>
 <h3>${S.reasons}</h3><ol class="reasons">${p.reasons.map((x) => `<li>${esc(withDayLabels(x))}</li>`).join("")}</ol>
-${loser ? `<p><b>${S.otherWhen} (${esc(loser.name)}):</b> ${esc(v.alsoToday ? `${S.bothToday} ${slot(v.alsoToday)}` : slot(v.loserNext))}</p>` : ""}
+${loser ? `<p><b>${S.otherWhen} (${esc(loser.name)}):</b> ${esc(v.alsoToday ? `${S.bothToday} ${slot(v.alsoToday)}` : `${slot(v.loserNext)}${v.loserNext && loser.deadline !== null && v.loserNext.end > loser.deadline ? ` ${S.afterDeadline}` : ""}`)}</p>` : ""}
 ${p.starter.length ? `<h3>${S.starter}</h3><div class="starter">${p.starter.map((x) => esc(withDayLabels(x))).join("\n")}</div>` : ""}
 <h3>Score sheet</h3>
 <table><tr><th></th><th>${esc(p.roads.A.name)}</th><th>${esc(p.roads.B.name)}</th></tr>

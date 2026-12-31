@@ -33,6 +33,11 @@ if (cmd === "calendar") {
   }
 } else if (cmd === "save") {
   const [caseId, name, kind] = args;
+  // Names come from the Mac-side runner; keep them to plain record names inside cases/.
+  if (!/^\d{4}-\d{2}-\d{2}(\/attempt-\d+)?$/.test(caseId ?? "") || !/^[0-9]{2}-[a-z]+$/.test(name ?? "") || !/^[a-z]+$/.test(kind ?? "")) {
+    console.error("save: bad case, record or kind name");
+    process.exit(2);
+  }
   const store = new CaseStore(join(homedir(), "data"));
   const doc = store.writeOnce(caseId, name, kind, JSON.parse(await stdin()));
   // Fingerprint of what is actually stored, so the caller can compare before deleting roads.

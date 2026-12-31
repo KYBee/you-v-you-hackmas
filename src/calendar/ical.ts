@@ -59,7 +59,10 @@ export function readIcs(text: string, from: number, to: number): CalendarEntry[]
   const vevents = root.getAllSubcomponents("vevent");
   const masters = new Map<string, ICAL.Event>();
   const orphans: ICAL.Component[] = [];
-  for (const v of vevents) if (!v.hasProperty("recurrence-id")) masters.set(String(v.getFirstPropertyValue("uid")), new ICAL.Event(v));
+  // An event without a UID gets its own key, so two of them don't overwrite each other.
+  vevents.forEach((v, i) => {
+    if (!v.hasProperty("recurrence-id")) masters.set(String(v.getFirstPropertyValue("uid") ?? `no-uid-${i}`), new ICAL.Event(v));
+  });
   for (const v of vevents) {
     if (!v.hasProperty("recurrence-id")) continue;
     const m = masters.get(String(v.getFirstPropertyValue("uid")));

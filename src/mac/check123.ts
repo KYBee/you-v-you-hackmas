@@ -11,7 +11,7 @@ const CONNECTOR_ID = (process.env.CONNECTOR_ID ?? "").replace(/[^A-Za-z0-9_-]/g,
 const log: Log = (step, detail) => console.log(`${step} ${detail === undefined ? "" : JSON.stringify(detail)}`);
 
 async function probe(label: string, cmd: string) {
-  const r = await exec(A, `${cmd} 2>&1 | head -c 400; echo " [exit=$?]"`, undefined, 90_000);
+  const r = await exec(A, `out=$( { ${cmd} ; } 2>&1 ); rc=$?; printf '%s' "$out" | head -c 400; echo " [exit=$rc]"`, undefined, 90_000);
   console.log(`${label}: ${r.stdout.trim().replace(/\s+/g, " ").slice(0, 300)}`);
 }
 

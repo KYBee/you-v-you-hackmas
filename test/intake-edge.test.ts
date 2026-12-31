@@ -70,4 +70,6 @@ test("case files with the wrong shape get errors, not a crash", () => {
   assert.deepEqual(validateCase({ trialDate: "2026-12-29", note: "" } as any), ["A: missing", "B: missing"]);
   const noDate = { ...EXAMPLE_CASE, roads: { ...EXAMPLE_CASE.roads, B: { ...EXAMPLE_CASE.roads.B, deadline: { kind: "date", date: "" } } } } as any;
   assert.ok(validateCase(noDate).includes("B: deadline date"));
+  const same = { ...EXAMPLE_CASE, roads: { ...EXAMPLE_CASE.roads, B: { ...EXAMPLE_CASE.roads.B, name: "gym " } } };
+  assert.ok(validateCase(same).includes("the two tasks need different names"));
 });

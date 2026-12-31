@@ -55,10 +55,9 @@ export function exhibits(): Exhibit[] {
 
 export function roads(): { a: Road; b: Road } {
   return {
-    a: { id: "A", taskId: "gym", name: "Gym", minutes: 100, deadline: null, postponed: 2, pastEvents: ["E8"] },
+    a: { id: "A", name: "Gym", minutes: 100, deadline: null, postponed: 2, pastEvents: ["E8"] },
     b: {
       id: "B",
-      taskId: "blog",
       name: "Blog draft",
       minutes: 120,
       deadline: at("2027-01-02", "22:30"),

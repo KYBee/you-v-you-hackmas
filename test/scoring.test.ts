@@ -96,7 +96,7 @@ function oneSlot(minutesFree: number): Exhibit[] {
 }
 
 function simple(id: "A" | "B", minutes: number, postponed = 0): Road {
-  return { id, taskId: id.toLowerCase(), name: id, minutes, deadline: null, postponed, pastEvents: [] };
+  return { id, name: id, minutes, deadline: null, postponed, pastEvents: [] };
 }
 
 test("6: 60 + 60 minutes in one 130-minute slot, both fit", () => {
@@ -295,10 +295,25 @@ test("a deadline that already passed does not block the trial day (waiting costs
 
 test("imagined claims alone flip the order: the page names them instead of saying nothing changed", async () => {
   const { decide } = await import("../src/court/scoring.ts");
-  const road = (id: "A" | "B") => ({ id, taskId: id, name: id, minutes: 60, deadline: null, postponed: 0, pastEvents: [] });
+  const road = (id: "A" | "B") => ({ id, name: id, minutes: 60, deadline: null, postponed: 0, pastEvents: [] });
   const score = (id: "A" | "B", pre: number, imagined: number) =>
     ({ road: id, pre: { total: pre, room: 0, waitLoss: 0, postponed: 0 }, facts: [], factPoints: 0, imagined: [], imaginedPoints: imagined, total: pre + imagined }) as any;
   const v = decide("2026-12-29", [], road("A"), road("B"), { A: score("A", 20, 10), B: score("B", 25, 0) });
   assert.equal(v.winner, "A");
   assert.deepEqual(v.changedBy, ["imagined"]);
+});
+
+test("what changed uses the close-call rule: imagined points that crossed the 5-point line are named, and a pre-trial tie has a leader", async () => {
+  const { decide } = await import("../src/court/scoring.ts");
+  const road = (id: "A" | "B", minutes: number) => ({ id, name: id, minutes, deadline: null, postponed: 0, pastEvents: [] });
+  const score = (id: "A" | "B", pre: number, fact: number, imagined: number) =>
+    ({ road: id, pre: { total: pre, room: 0, waitLoss: 0, postponed: 0 }, facts: fact ? [{ fact: "F2", points: fact }] : [], factPoints: fact, imagined: [], imaginedPoints: imagined, total: pre + fact + imagined }) as any;
+  // 24 vs 25 without the imagined 5 would be a close call that the shorter gym wins.
+  const v1 = decide("2026-12-29", [], road("A", 60), road("B", 120), { A: score("A", 24, 0, 0), B: score("B", 20, 5, 5) });
+  assert.equal(v1.winner, "B");
+  assert.deepEqual(v1.changedBy, ["F2", "imagined"]);
+  // Tied before the trial: the shorter task was ahead, so the blog's win is a change.
+  const v2 = decide("2026-12-29", [], road("A", 60), road("B", 120), { A: score("A", 20, 0, 0), B: score("B", 20, 10, 0) });
+  assert.equal(v2.winner, "B");
+  assert.deepEqual(v2.changedBy, ["F2"]);
 });

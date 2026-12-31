@@ -86,7 +86,8 @@ if (spent === null || spent >= STOP_CENTS) {
   process.exit(4);
 }
 // Each attempt number is used once: records are write-once, so a second run would stop at a fingerprint mismatch.
-const used = await exec("court-main", `test -e ~/data/cases/${CASE}/01-case.json`);
+// A run that stopped early (calendar unreadable) leaves only 10-verdict, so check both ends.
+const used = await exec("court-main", `test -e ~/data/cases/${CASE}/01-case.json -o -e ~/data/cases/${CASE}/10-verdict.json`);
 if (used.code === 0) {
   log("stop", `attempt ${ATTEMPT} of ${TRIAL} was already run; use attempt ${ATTEMPT + 1}`);
   process.exit(3);
@@ -123,6 +124,8 @@ const deadline = new Promise<never>((_, rej) => setTimeout(() => rej(new Error("
 Promise.race([runTrial(deps, { caseInput, attempt: ATTEMPT }), deadline])
   .then(async (r) => {
     log("done", { ...r, roadsLeft: await api.listNames("road-") });
+    // The filed case can't be heard as it is: open the intake screen again so it can be refiled.
+    if (r.outcome === "adjourned-picked-event" && arg.startsWith("court:")) await exec("court-main", `rm -f ~/data/cases/${TRIAL}/intake-locked.json`);
     if (Object.values(r.roadsDeleted).some((x) => !x)) exitCode = 5;
   })
   .catch(async (e) => {

@@ -4,7 +4,7 @@
 // usage: node src/mac/judgecheck.ts [reps]
 
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,6 +22,7 @@ function run<T>(job: Job): T | null {
   const dir = mkdtempSync(join(tmpdir(), "yvy-jc-"));
   writeFileSync(join(dir, "job.json"), JSON.stringify(job));
   const r = spawnSync("node", [join(root, "scripts/run-job.mjs"), join(dir, "job.json")], { input: "", encoding: "utf8", timeout: 600_000 });
+  rmSync(dir, { recursive: true, force: true });
   const a = parseAnswer<T>(r.stdout ?? "");
   if (!a.ok) console.log("  model failed:", a.error, (r.stderr ?? "").slice(-200));
   return a.ok ? (a.data as T) : null;
