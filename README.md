@@ -3,11 +3,11 @@
 **Can't decide between two things to do tomorrow? Two copies of your agent each live out one choice, then take each other to court. You get one task, with a start and end time.**
 
 <p align="center">
-  <img src="docs/media/demo.gif" width="440" alt="75-second demo, silent with captions: a gym trip and a blog draft go to trial and the blog draft wins">
+  <img src="docs/media/demo.gif" width="440" alt="43-second demo, silent with captions: two copies of the same person, one for the gym and one for a blog draft, argue in court. The calendar decides and the blog draft wins, 34 to 50">
   <img src="docs/media/verdict-phone.png" width="204" alt="The verdict on a phone: Blog draft, 20:15 to 22:15, Gym 24 to 34, Blog draft 20 to 50">
 </p>
 
-<p align="center"><em>75-second demo, made from the saved records of a real run on Sprites. The calendar is a public demo calendar with fictional events.</em></p>
+<p align="center"><em>43-second demo: a drawn re-enactment of a real run on Sprites. The scores, dates and quoted diary lines are from that run; the courtroom is drawn and the spoken lines are shortened for the video. The calendar is a public demo calendar with fictional events.</em></p>
 
 Built for [Fly.io Hack-mas 2026](https://fly.io/hackmas/) on [Sprites](https://docs.fly.io/sprites/).
 
@@ -113,7 +113,7 @@ Needs Node 26+, `flyctl` 0.5.34+ logged in to a Sprites 2 organization (add `-o 
 
 ```sh
 npm ci
-npm test                                   # 55 tests, no network
+npm test                                   # 58 tests, no network
 fly sprites create court-main --skip-console --max-cpus 1 --max-ram-gb 2
 # make the clean checkpoint before any secret, service or automation exists:
 fly sprites api -s court-main /checkpoint -X POST -H 'Content-Type: application/json' -d '{"id":"road-base"}'

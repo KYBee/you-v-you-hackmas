@@ -6,6 +6,7 @@ import { COURT } from "../court/config.ts";
 import { localDate, localHHMM } from "../court/time.ts";
 import type { Verdict } from "../court/scoring.ts";
 import type { Brief, DiaryEntry, DiaryFlag, Exhibit, Road, Slot } from "../court/types.ts";
+import { dayLabel, withDayLabels } from "./dates.ts";
 import { S } from "./strings.ts";
 import { KNIT_BOTTOM, KNIT_TOP, THEME_CSS } from "./theme.ts";
 
@@ -32,7 +33,8 @@ export interface PageData {
 const esc = (s: unknown) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const t = (n: number) => localHHMM(n, tz);
-const slot = (s: Slot | null) => (s ? `${localDate(s.start, tz)} ${t(s.start)}–${t(s.end)}` : S.noSlot7d);
+const day = (n: number) => dayLabel(localDate(n, tz));
+const slot = (s: Slot | null) => (s ? `${day(s.start)}, ${t(s.start)}–${t(s.end)}` : S.noSlot7d);
 const ref = (id: string) => `<a href="#${esc(id)}">${esc(id)}</a>`;
 
 function exhibitCard(e: Exhibit, fetchedAt: string): string {
@@ -40,9 +42,9 @@ function exhibitCard(e: Exhibit, fetchedAt: string): string {
     return `<div class="card said" id="${esc(e.id)}"><span class="tag">${S.youSaid}</span><b>${esc(e.id)}</b> <span class="hand">${esc(e.raw)}</span></div>`;
   }
   const when = e.allDay
-    ? `${localDate(e.start, tz)} all day`
-    : `${localDate(e.start, tz)} ${t(e.start)}–${localDate(e.end, tz) === localDate(e.start, tz) ? "" : localDate(e.end, tz) + " "}${t(e.end)}`;
-  return `<div class="card real" id="${esc(e.id)}"><span class="tag">${S.real}</span><b>${esc(e.id)}</b> ${esc(e.raw)}<small>${esc(when)}${e.busy ? "" : " · free"}${e.status === "cancelled" ? " · cancelled" : ""} · ${S.demoCal} · ${S.fetched} ${esc(fetchedAt.slice(0, 16).replace("T", " "))} UTC</small></div>`;
+    ? `${day(e.start)}, all day`
+    : `${day(e.start)}, ${t(e.start)}–${localDate(e.end, tz) === localDate(e.start, tz) ? "" : day(e.end) + ", "}${t(e.end)}`;
+  return `<div class="card real" id="${esc(e.id)}"><span class="tag">${S.real}</span><b>${esc(e.id)}</b> ${esc(e.raw)}<small>${esc(when)}${e.busy ? "" : " · free"}${e.status === "cancelled" ? " · cancelled" : ""} · ${S.demoCal} · ${S.fetched} ${esc(dayLabel(fetchedAt.slice(0, 10)))}, ${esc(fetchedAt.slice(11, 16))} UTC</small></div>`;
 }
 
 function diaryCard(d: DiaryEntry, flags: DiaryFlag[]): string {
@@ -67,6 +69,10 @@ const CSS = `${THEME_CSS}
 .side .win-mark{font:bold 11px/1 ui-monospace,monospace;letter-spacing:.1em;color:var(--green)}
 .changed{font-size:.95em}
 h3{margin:18px 0 6px;font-size:1.1em}
+.reasons{list-style:none;margin:0;padding:0;counter-reset:r}
+.reasons li{counter-increment:r;position:relative;padding:8px 0 8px 34px;border-top:1px solid #ddd}
+.reasons li:first-child{border-top:0}
+.reasons li::before{content:counter(r);position:absolute;left:0;top:9px;width:22px;height:22px;border:2px solid var(--ink);border-radius:50%;font:bold 12px/18px ui-monospace,Menlo,monospace;text-align:center}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{border-bottom:1px solid #ddd;padding:5px 6px;text-align:left}
 .starter{white-space:pre-wrap;font:14px/1.45 ui-monospace,Menlo,monospace;border:2px solid var(--ink);padding:10px;background:#fff}
 details{margin:16px 0}summary{cursor:pointer;font-weight:bold;padding:6px 0}
@@ -101,7 +107,7 @@ ${v.winner === id ? `<div class="win-mark">CHOSEN</div>` : ""}</div>`;
       const facts = sc.facts.map(
         (f) =>
           `<li class="real"><span class="tag">${S.real}</span>${who} · ${f.fact}: <span class="claimtext${f.points > 0 ? "" : " struck"}">${esc(S.factNames[f.fact])}</span> <span class="pts">${f.points} ${S.points}</span>
-<span class="ruling"><b>${f.points > 0 ? S.accepted : S.rejected}.</b> ${esc(f.sentence)}</span></li>`,
+<span class="ruling"><b>${f.points > 0 ? S.accepted : S.rejected}.</b> ${esc(withDayLabels(f.sentence))}</span></li>`,
       );
       const brief = p.briefs?.[side];
       const imag = sc.imagined.map((r) => {
@@ -114,16 +120,16 @@ ${v.winner === id ? `<div class="win-mark">CHOSEN</div>` : ""}</div>`;
     .join("\n");
 
   const whenBlock = v.slot
-    ? `<div class="when">${t(v.slot.start)} – ${t(v.slot.end)}<small>${esc(localDate(v.slot.start, tz))}</small></div>`
+    ? `<div class="when">${t(v.slot.start)} – ${t(v.slot.end)}<small>${esc(day(v.slot.start))}</small></div>`
     : "";
 
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${S.title} — ${esc(p.trialDate)}</title>
+<title>${S.title} — ${esc(dayLabel(p.trialDate))}</title>
 <style>${CSS}</style></head><body>
 ${KNIT_TOP}
 <main>
-<div class="top"><b>${S.title}</b><span>${S.verdictHeading} · ${esc(p.trialDate)}</span></div>
+<div class="top"><b>${S.title}</b><span>${S.verdictHeading} · ${esc(dayLabel(p.trialDate))}</span></div>
 <section class="verdict first" aria-label="verdict">
   ${winner ? `<div class="label">${S.doThis}</div><div class="task">${esc(winner.name)}${v.short ? " (15 min)" : ""}</div>${whenBlock}` : `<div class="task">${S.adjourned}</div>`}
   ${notes.length ? `<div class="notice">${notes.map(esc).join("<br>")}</div>` : ""}
@@ -131,9 +137,9 @@ ${KNIT_TOP}
   <div class="label">${S.before} → ${S.after}</div>
   <p class="changed">${S.changedBy}: ${v.changedBy.length ? v.changedBy.map((f) => esc(S.factNames[f])).join(" · ") : S.nothingChanged}</p>
 </section>
-<h3>${S.reasons}</h3><p>${p.reasons.map(esc).join(" ")}</p>
+<h3>${S.reasons}</h3><ol class="reasons">${p.reasons.map((x) => `<li>${esc(withDayLabels(x))}</li>`).join("")}</ol>
 ${loser ? `<p><b>${S.otherWhen} (${esc(loser.name)}):</b> ${esc(v.alsoToday ? `${S.bothToday} ${slot(v.alsoToday)}` : slot(v.loserNext))}</p>` : ""}
-${p.starter.length ? `<h3>${S.starter}</h3><div class="starter">${p.starter.map(esc).join("\n")}</div>` : ""}
+${p.starter.length ? `<h3>${S.starter}</h3><div class="starter">${p.starter.map((x) => esc(withDayLabels(x))).join("\n")}</div>` : ""}
 <h3>Score sheet</h3>
 <table><tr><th></th><th>${esc(p.roads.A.name)}</th><th>${esc(p.roads.B.name)}</th></tr>
 ${row(S.rows.room, sa.pre.room, sb.pre.room)}${row(S.rows.waitLoss, sa.pre.waitLoss, sb.pre.waitLoss)}${row(S.rows.postponed, sa.pre.postponed, sb.pre.postponed)}
@@ -153,8 +159,8 @@ ${KNIT_BOTTOM}
 /** The page when the court could not sit at all (e.g. the calendar could not be read). */
 export function renderAdjourned(trialDate: string, reason: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${S.title} — ${esc(trialDate)}</title><style>${CSS}</style></head>
-<body>${KNIT_TOP}<main><div class="top"><b>${S.title}</b><span>${S.verdictHeading} · ${esc(trialDate)}</span></div>
+<title>${S.title} — ${esc(dayLabel(trialDate))}</title><style>${CSS}</style></head>
+<body>${KNIT_TOP}<main><div class="top"><b>${S.title}</b><span>${S.verdictHeading} · ${esc(dayLabel(trialDate))}</span></div>
 <section class="verdict first"><div class="task">${esc(reason)}</div><p>No task was chosen. Nothing imagined was used.</p></section>
 <footer>${S.footer}</footer></main>${KNIT_BOTTOM}</body></html>`;
 }
