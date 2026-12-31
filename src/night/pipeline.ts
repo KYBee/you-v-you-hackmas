@@ -7,7 +7,7 @@ import { buildExhibits, pick, remapMorning, statementFor } from "../court/exhibi
 import { intakeAdvice } from "../court/scoring.ts";
 import { localDate, localHHMM, zoned } from "../court/time.ts";
 import { hold, type HearingInput } from "../court/trial.ts";
-import type { Brief, DiaryEntry, Exhibit, JudgeRuling, Road, RoadId } from "../court/types.ts";
+import type { Brief, CalendarExhibit, DiaryEntry, Exhibit, JudgeRuling, Road, RoadId } from "../court/types.ts";
 import type { CalendarEntry } from "../calendar/ical.ts";
 import { parseAnswer } from "../model/claude.ts";
 import { claimsJob, diaryJob, intakeJob, judgeJob, objectionJob, reasonsJob, starterJob, type Job, type JudgeItem } from "../model/prompts.ts";
@@ -37,15 +37,29 @@ export interface CaseInput {
   screened?: { decision: "accept"; at: string }; // set by the intake screen after its one model check
 }
 
+/** A real calendar date written YYYY-MM-DD (2026-13-45 is not one). */
+export function isDate(d: unknown): d is string {
+  return typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d);
+}
+
 export function validateCase(c: CaseInput): string[] {
   const errs: string[] = [];
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(c.trialDate)) errs.push("trial date");
-  if ((c.note ?? "").length > 200) errs.push("note longer than 200");
+  if (!isDate(c?.trialDate)) errs.push("trial date");
+  if (typeof (c?.note ?? "") !== "string" || (c?.note ?? "").length > 200) errs.push("note longer than 200");
   for (const side of ["A", "B"] as const) {
-    const r = c.roads[side];
-    if (!r?.name?.trim() || r.name.length > 60) errs.push(`${side}: name 1-60 chars`);
-    if (!(Number.isInteger(r?.minutes) && r.minutes >= 15 && r.minutes <= 180)) errs.push(`${side}: minutes 15-180`);
-    if (!(Number.isInteger(r?.postponed) && r.postponed >= 0 && r.postponed <= 3)) errs.push(`${side}: postponed 0-3`);
+    const r = c?.roads?.[side];
+    if (!r) {
+      errs.push(`${side}: missing`);
+      continue;
+    }
+    if (typeof r.name !== "string" || !r.name.trim() || r.name.length > 60) errs.push(`${side}: name 1-60 chars`);
+    if (!(Number.isInteger(r.minutes) && r.minutes >= 15 && r.minutes <= 180)) errs.push(`${side}: minutes 15-180`);
+    if (!(Number.isInteger(r.postponed) && r.postponed >= 0 && r.postponed <= 3)) errs.push(`${side}: postponed 0-3`);
+    const d = r.deadline as DeadlineInput | undefined;
+    if (!d || !["none", "date", "event"].includes(d.kind)) errs.push(`${side}: deadline`);
+    else if (d.kind === "date" && !isDate(d.date)) errs.push(`${side}: deadline date`);
+    else if (d.kind === "event" && (!isDate(d.date) || typeof d.raw !== "string" || !d.raw)) errs.push(`${side}: pick the deadline event`);
+    if (!Array.isArray(r.pastEvents) || r.pastEvents.some((p) => !isDate(p?.date) || typeof p?.raw !== "string" || !p.raw)) errs.push(`${side}: past events`);
   }
   return errs;
 }
@@ -62,6 +76,24 @@ export const EXAMPLE_CASE: CaseInput = {
 /** The two road Sprites of one run; cleanup deletes only these. */
 export const roadNamesFor = (trialDate: string, attempt: number): string[] => [`road-a-${trialDate}-${attempt}`, `road-b-${trialDate}-${attempt}`];
 
+const eventDeadline = (e: CalendarExhibit) => (e.allDay ? zoned(localDate(e.start, tz), COURT.deadlineMinuteOfDay, tz) : e.start);
+
+/**
+ * After the morning re-check: a deadline taken from a calendar event follows that event if it moved,
+ * to another time or to another day (the same calendar uid, found once). If the event is gone,
+ * the night's deadline stays (its exhibit is already marked as changed).
+ */
+export function refreshDeadline(r: Road, night: Exhibit[], morning: Exhibit[]): Road {
+  if (!r.deadlineExhibit) return r;
+  const cal = (xs: Exhibit[]) => xs.filter((x): x is CalendarExhibit => x.kind === "calendar");
+  const uid = (x: CalendarExhibit) => (x.key ? x.key.slice(0, x.key.lastIndexOf("|")) : `#${x.id}`);
+  const before = cal(night).find((x) => x.id === r.deadlineExhibit);
+  const same = cal(morning).find((x) => x.id === r.deadlineExhibit);
+  const moved = before ? cal(morning).filter((x) => uid(x) === uid(before)) : [];
+  const e = same ?? (moved.length === 1 ? moved[0] : undefined);
+  return e ? { ...r, deadline: eventDeadline(e) } : r;
+}
+
 export function resolveRoads(c: CaseInput, exhibits: Exhibit[]): { a: Road; b: Road } {
   const make = (id: RoadId, r: RoadInput): Road => {
     let deadline: number | null = null;
@@ -69,7 +101,7 @@ export function resolveRoads(c: CaseInput, exhibits: Exhibit[]): { a: Road; b: R
     if (r.deadline.kind === "date") deadline = zoned(r.deadline.date, COURT.deadlineMinuteOfDay, tz);
     if (r.deadline.kind === "event") {
       const e = pick(exhibits, r.deadline.raw, r.deadline.date);
-      deadline = e.allDay ? zoned(localDate(e.start, tz), COURT.deadlineMinuteOfDay, tz) : e.start;
+      deadline = eventDeadline(e);
       deadlineExhibit = e.id;
     }
     return {
@@ -207,7 +239,7 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
         return x;
       });
   log("intake", { decision: intake?.decision, advice: intakeAdvice(TRIAL, exhibits, a, b) });
-  if (intake?.decision !== "accept") {
+  if (intake?.decision !== "accept" || intake.selfHarmSignal) {
     notices.push(S.intakeRejected);
     return { outcome: "rejected-intake", notices, roadsDeleted, calls };
   }
@@ -354,9 +386,12 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
   await deps.save("09-recheck", "recheck", { at: new Date().toISOString(), read: !!again, changed, exhibits: hearingExhibits });
 
   const judge = judgeOk && sent.length ? (_ids: string[], round: 1 | 2) => rounds[round] : null;
-  const hearing = hold({ ...base, exhibits: hearingExhibits, judge: briefs ? judge ?? (() => []) : null, stale: new Set(changed) });
+  const ha = refreshDeadline(a, exhibits, hearingExhibits);
+  const hb = refreshDeadline(b, exhibits, hearingExhibits);
+  const hearing = hold({ ...base, a: ha, b: hb, exhibits: hearingExhibits, judge: briefs ? judge ?? (() => []) : null, stale: new Set(changed) });
   const v = hearing.verdict;
-  const method = !briefs ? "summary" : v.method;
+  // Without briefs the court rules on the evidence alone; a 15-minute ruling or an adjournment keeps its own method.
+  const method = !briefs && v.method === "full" ? "summary" : v.method;
   if (v.alsoToday) notices.push(S.bothToday);
 
   // ---- reasons ----
@@ -389,7 +424,7 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
     renderPage({
       caseId: TRIAL,
       trialDate: TRIAL,
-      roads: { A: a, B: b },
+      roads: { A: ha, B: hb },
       exhibits: hearingExhibits,
       fetchedAt,
       diaries,

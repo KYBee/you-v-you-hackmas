@@ -119,3 +119,21 @@ test("reasons that name the loser as winner or add facts with numbers are replac
   assert.equal(reasonsOk(["Blog draft wins tonight.", "It had 400 readers.", "Ok."], facts, "Blog draft", "Gym"), false);
   assert.equal(reasonsOk(["Blog draft takes 20:15.", "The deadline leaves no other evening.", "Gym can wait."], facts, "Blog draft", "Gym"), true);
 });
+
+test("a deadline event that moves overnight moves the deadline: the blog's wait score uses the new day", async () => {
+  const day = 86_400_000;
+  const morning = entries.map((e) => (e.raw === "Blog post due" ? { ...e, start: e.start - 3 * day, end: e.end - 3 * day } : e));
+  const { deps } = makeDeps({ morning });
+  const r = await runTrial(deps, { caseInput: EXAMPLE_CASE, attempt: 9 });
+  assert.equal(r.outcome, "verdict");
+  assert.deepEqual(r.before, [24, 28]); // due 12-30 instead of 01-02: waiting costs 20, not 12
+});
+
+test("a road fails and neither task fits: the 15-minute ruling keeps its method and its notice", async () => {
+  const long = { ...EXAMPLE_CASE, roads: { A: { ...EXAMPLE_CASE.roads.A, minutes: 180 }, B: { ...EXAMPLE_CASE.roads.B, minutes: 180 } } };
+  const { deps, rec } = makeDeps({ failRoad: "road-a" });
+  const r = await runTrial(deps, { caseInput: long, attempt: 9 });
+  assert.equal(r.method, "short");
+  assert.ok(rec.pages[0].includes(S.short));
+  assert.ok(rec.pages[0].includes(S.summary));
+});

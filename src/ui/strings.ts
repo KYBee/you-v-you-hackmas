@@ -38,11 +38,12 @@ export const S = {
   judgeFailed: "The imagined claims could not be heard. Only the calendar decided.",
   changedOvernight: "Your calendar changed overnight, so the court recalculated.",
   roadNotDeleted: "A road Sprite could not be confirmed deleted. Check the Sprite list.",
-  morningUnread: "Based on the 1 a.m. calendar; the morning check failed.",
+  morningUnread: "Based on the first calendar read; the second check failed.",
   forks: "Forked from checkpoint",
   footer: "Imagined entries are fiction written by AI. They are not predictions.",
   demoCal: "Demo calendar (public, fictional events)",
   orchestration: "The owner's Mac mini ran the trial steps and the scoring, and forked and deleted the roads; the Sprite court-main read the calendar, made the judge and reasons calls and keeps the records.",
   rows: { room: "Room in the day", waitLoss: "What waiting costs", postponed: "Times postponed", facts: "Fact issues", imagined: "Imagined claims", total: "Total" },
   factNames: { F1: "Tomorrow is the last chance", F2: "The other task can wait", F3: "Not done lately" },
+  causeNames: { imagined: "Imagined claims", fit: "Only one task fits", shorter: "The shorter task wins a close call", urgent: "The more urgent task gets 15 minutes" },
 } as const;

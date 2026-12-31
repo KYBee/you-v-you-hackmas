@@ -7,6 +7,7 @@ import { api, destroyAndConfirm, exec, prepareRoad, type Log } from "./roads.ts"
 const stamp = new Date().toISOString().slice(11, 19).replace(/:/g, "");
 const A = `road-a-check-${stamp}`;
 const B = `road-b-check-${stamp}`;
+const CONNECTOR_ID = (process.env.CONNECTOR_ID ?? "").replace(/[^A-Za-z0-9_-]/g, "");
 const log: Log = (step, detail) => console.log(`${step} ${detail === undefined ? "" : JSON.stringify(detail)}`);
 
 async function probe(label: string, cmd: string) {
@@ -18,7 +19,9 @@ try {
   await Promise.all([prepareRoad(A, log, {}), prepareRoad(B, log, {})]);
   const bUrl = (await api.get(B))?.url ?? `https://${B}-x.sprites.app`;
   await probe("connector list from road", "curl -s -m 10 http://sprite.internal/v1/gateway/list | python3 -c 'import json,sys; j=json.load(sys.stdin); print(\"connections\", len(j.get(\"connections\",[])), \"restricted\", len(j.get(\"restricted\",[])))'");
-  await probe("connector call from road", "curl -s -m 10 -o /dev/null -w '%{http_code}' http://sprite.internal/v1/gateway/custom_api/ELicDiCOLr2SlM3yWj7uXA/basic.ics");
+  // The connector's id (from the Sprites connectors list), so the call targets the real gateway path.
+  if (CONNECTOR_ID) await probe("connector call from road", `curl -s -m 10 -o /dev/null -w '%{http_code}' http://sprite.internal/v1/gateway/custom_api/${CONNECTOR_ID}/basic.ics`);
+  else console.log("connector call from road: skipped (set CONNECTOR_ID)");
   await probe("exec on court-main from road", "sprite-env sprite exec court-main --no-stream -- true");
   await probe("exec on the other road", `sprite-env sprite exec ${B} --no-stream -- true`);
   await probe("destroy a non-existent sprite", "sprite-env sprite destroy no-such-sprite-zz");

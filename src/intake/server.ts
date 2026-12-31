@@ -15,12 +15,13 @@ import { addDays, localDate, localHHMM } from "../court/time.ts";
 import { fetchIcs } from "../calendar/gateway.ts";
 import { readIcs, type CalendarEntry } from "../calendar/ical.ts";
 import { window } from "../court/exhibits.ts";
-import { resolveRoads, validateCase, type CaseInput, type RoadInput } from "../night/pipeline.ts";
+import { isDate, resolveRoads, validateCase, type CaseInput, type RoadInput } from "../night/pipeline.ts";
 import { intakeJob } from "../model/prompts.ts";
 import { parseAnswer } from "../model/claude.ts";
-import type { Road } from "../court/types.ts";
+import type { Exhibit, Road } from "../court/types.ts";
 import { KNIT_BOTTOM, KNIT_TOP, THEME_CSS } from "../ui/theme.ts";
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { withJobFile } from "../model/jobfile.ts";
 
 const tz = COURT.timeZone;
@@ -120,24 +121,42 @@ ${roadFields("B", existing?.roads.B, future, past)}
 <button type="submit">${existing ? "Save changes" : "File the case"}</button></form>`);
 }
 
+function splitValue(v: string): [string, string] {
+  const i = v.indexOf("|");
+  return i < 0 ? [v, ""] : [v.slice(0, i), v.slice(i + 1)];
+}
+
+/** Two calendar entries with the same title on the same day can't be told apart once saved. */
+function ambiguousPicks(c: CaseInput, exhibits: Exhibit[]): string[] {
+  const count = (raw: string, date: string) =>
+    exhibits.filter((e) => e.kind === "calendar" && e.raw === raw && localDate(e.start, tz) === date).length;
+  const picks = (["A", "B"] as const).flatMap((s) => {
+    const r = c.roads[s];
+    return [...(r.deadline.kind === "event" ? [{ raw: r.deadline.raw, date: r.deadline.date }] : []), ...r.pastEvents];
+  });
+  return [...new Set(picks.filter((p) => count(p.raw, p.date) > 1).map((p) => `two events named "${p.raw}" on ${p.date}; rename one in the calendar`))];
+}
+
 function parseForm(body: string): CaseInput {
   const p = new URLSearchParams(body);
   const road = (s: "A" | "B"): RoadInput => {
     const kind = p.get(`${s}.deadlineKind`);
-    const ev = (p.get(`${s}.deadlineEvent`) ?? "").split("|");
+    // "date|title": a title may itself contain "|", so split at the first one only.
+    const [evDate, evRaw] = splitValue(p.get(`${s}.deadlineEvent`) ?? "");
     return {
       name: (p.get(`${s}.name`) ?? "").trim().slice(0, 60),
       minutes: Number(p.get(`${s}.minutes`)),
+      // A chosen kind with no value is kept, so validation says so instead of dropping the deadline.
       deadline:
-        kind === "event" && ev.length === 2 && ev[1]
-          ? { kind: "event", date: ev[0], raw: ev[1] }
-          : kind === "date" && p.get(`${s}.deadlineDate`)
-            ? { kind: "date", date: p.get(`${s}.deadlineDate`)! }
+        kind === "event"
+          ? { kind: "event", date: evDate, raw: evRaw }
+          : kind === "date"
+            ? { kind: "date", date: p.get(`${s}.deadlineDate`) ?? "" }
             : { kind: "none" },
       postponed: Number(p.get(`${s}.postponed`)),
       pastEvents: p.getAll(`${s}.past`).map((v) => {
-        const [date, ...raw] = v.split("|");
-        return { date, raw: raw.join("|") };
+        const [date, raw] = splitValue(v);
+        return { date, raw };
       }),
     };
   };
@@ -150,8 +169,14 @@ export async function handle(req: IncomingMessage, res: ServerResponse, load: Ca
     res.writeHead(code, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
     res.end(html);
   };
-  if (req.method === "GET" && url.pathname === "/") return send(200, await form(url.searchParams.get("date") ?? tomorrow(), load));
+  if (req.method === "GET" && url.pathname === "/") {
+    const d = url.searchParams.get("date");
+    return send(200, await form(isDate(d) ? d : tomorrow(), load));
+  }
   if (req.method === "POST" && url.pathname === "/case") {
+    // The form posts from this page only; a browser marks posts from other sites as cross-site.
+    const site = req.headers["sec-fetch-site"];
+    if (site && site !== "same-origin" && site !== "none") return send(403, page("Not allowed."));
     let body = "";
     for await (const c of req) {
       body += c;
@@ -159,7 +184,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse, load: Ca
     }
     const c = parseForm(body);
     const errs = validateCase(c);
-    if (errs.length) return send(400, await form(c.trialDate || tomorrow(), load, `<p class="notice">Not saved: ${esc(errs.join("; "))}</p>`));
+    if (errs.length) return send(400, await form(isDate(c.trialDate) ? c.trialDate : tomorrow(), load, `<p class="notice">Not saved: ${esc(errs.join("; "))}</p>`));
     if (started(c.trialDate)) return send(409, await form(c.trialDate, load));
     // Check the picks against the calendar now and give the early advice (§3).
     let advice = "";
@@ -167,6 +192,8 @@ export async function handle(req: IncomingMessage, res: ServerResponse, load: Ca
     try {
       const entries = await load(c.trialDate);
       const exhibits = buildExhibits(c.trialDate, entries, "");
+      const twice = ambiguousPicks(c, exhibits);
+      if (twice.length) throw new Error(twice.join("; "));
       roads = resolveRoads(c, exhibits);
       const adv = intakeAdvice(c.trialDate, exhibits, roads.a, roads.b);
       advice =
@@ -184,9 +211,11 @@ export async function handle(req: IncomingMessage, res: ServerResponse, load: Ca
     if (verdict?.decision !== "accept") {
       return send(200, page(`<p class="notice">${esc(verdict ? REFUSE : "The case could not be checked right now. Nothing was saved; please try again.")}</p>`));
     }
+    // The night run may have started while the check was running.
+    if (started(c.trialDate)) return send(409, await form(c.trialDate, load));
     c.screened = { decision: "accept", at: new Date().toISOString() };
     mkdirSync(caseDir(c.trialDate), { recursive: true });
-    const tmp = `${intakePath(c.trialDate)}.${process.pid}.tmp`;
+    const tmp = `${intakePath(c.trialDate)}.${randomUUID()}.tmp`;
     writeFileSync(tmp, JSON.stringify(c, null, 2));
     renameSync(tmp, intakePath(c.trialDate));
     return send(200, await form(c.trialDate, load, `<p class="notice">Saved for ${esc(c.trialDate)}. ${esc(advice)}</p>`));

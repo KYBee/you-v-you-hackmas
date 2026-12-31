@@ -21,6 +21,12 @@ export function fly(args: string[], input?: string, timeoutMs = 300_000): Promis
     const timer = setTimeout(() => p.kill("SIGTERM"), timeoutMs);
     p.stdout.on("data", (d) => (stdout += d));
     p.stderr.on("data", (d) => (stderr += d));
+    // A missing `fly` binary or a closed pipe ends this call with an error code instead of crashing the run.
+    p.on("error", (e) => {
+      clearTimeout(timer);
+      resolve({ code: 127, stdout, stderr: stderr + String(e) });
+    });
+    p.stdin.on("error", () => {});
     p.on("close", (code) => {
       clearTimeout(timer);
       resolve({ code: code ?? 1, stdout, stderr });
@@ -41,18 +47,28 @@ export function pipeSecret(secretPath: string, road: string, command: string[], 
       stdio: ["ignore", "pipe", "ignore"],
     });
     const dst = spawn("fly", ["sprites", "exec", "-o", ORG, "-s", road, "--", ...command], { stdio: ["pipe", "pipe", "pipe"] });
-    src.stdout.pipe(dst.stdin);
-    let stdout = "";
-    let stderr = "";
     const timer = setTimeout(() => {
       src.kill("SIGTERM");
       dst.kill("SIGTERM");
     }, timeoutMs);
+    let stdout = "";
+    let stderr = "";
+    const mask = (t: string) => t.replace(/sk-ant-[\w-]+/g, "<hidden>");
+    // If the road side ends first, the pipe closes: ignore EPIPE and stop the reader.
+    dst.stdin.on("error", () => {});
+    src.on("error", () => dst.kill("SIGTERM"));
+    dst.on("error", (e) => {
+      clearTimeout(timer);
+      src.kill("SIGTERM");
+      resolve({ code: 127, stdout: mask(stdout), stderr: mask(stderr + String(e)) });
+    });
+    src.stdout.pipe(dst.stdin);
     dst.stdout.on("data", (d) => (stdout += d));
     dst.stderr.on("data", (d) => (stderr += d));
     dst.on("close", (code) => {
       clearTimeout(timer);
-      resolve({ code: code ?? 1, stdout, stderr: stderr.replace(/sk-ant-[\w-]+/g, "<hidden>") });
+      src.kill("SIGTERM");
+      resolve({ code: code ?? 1, stdout: mask(stdout), stderr: mask(stderr) });
     });
   });
 }
@@ -82,7 +98,8 @@ export class FlyApi {
     if (body !== undefined) args.push("-H", "Content-Type: application/json", "--data-binary", "@-");
     const r = await fly(args, body === undefined ? undefined : JSON.stringify(body));
     const out = jsonPart(r.stdout);
-    if (r.code !== 0) throw new FlyApiError(`${method} ${path} failed (${r.code}): ${out.slice(0, 200)}`, out);
+    // Errors may come on stderr only; keep both so notFound can read them.
+    if (r.code !== 0) throw new FlyApiError(`${method} ${path} failed (${r.code}): ${(out || r.stderr).slice(0, 200)}`, `${out}\n${r.stderr}`);
     return out;
   }
 

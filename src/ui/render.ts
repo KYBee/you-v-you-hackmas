@@ -135,7 +135,7 @@ ${KNIT_TOP}
   ${notes.length ? `<div class="notice">${notes.map(esc).join("<br>")}</div>` : ""}
   <div class="board" aria-label="scores before and after the trial">${sideBox("A")}${sideBox("B")}</div>
   <div class="label">${S.before} → ${S.after}</div>
-  <p class="changed">${S.changedBy}: ${v.changedBy.length ? v.changedBy.map((f) => esc(S.factNames[f])).join(" · ") : S.nothingChanged}</p>
+  <p class="changed">${S.changedBy}: ${v.changedBy.length ? v.changedBy.map((f) => esc(f in S.factNames ? S.factNames[f as keyof typeof S.factNames] : S.causeNames[f as keyof typeof S.causeNames])).join(" · ") : S.nothingChanged}</p>
 </section>
 <h3>${S.reasons}</h3><ol class="reasons">${p.reasons.map((x) => `<li>${esc(withDayLabels(x))}</li>`).join("")}</ol>
 ${loser ? `<p><b>${S.otherWhen} (${esc(loser.name)}):</b> ${esc(v.alsoToday ? `${S.bothToday} ${slot(v.alsoToday)}` : slot(v.loserNext))}</p>` : ""}

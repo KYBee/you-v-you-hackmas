@@ -7,7 +7,7 @@ set +x
 unset HISTFILE
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-ORG="personal"
+ORG="${FLY_ORG:-personal}"
 API="/v1/oauth/connections"
 
 say() { printf '%s\n' "$*"; }

@@ -1,6 +1,8 @@
 """Reads the secret iCal address from stdin and prints the connector JSON body.
 
-The address never appears in output, arguments or errors. Run with python3 -I.
+The body on stdout contains the address's private key, so stdout is meant for a pipe
+(connect-demo-calendar.sh sends it straight to the Sprites API). The address never
+appears in arguments or error messages. Run with python3 -I.
 Exit 2 = the input is not a Google private iCal address; nothing is printed to stdout.
 """
 

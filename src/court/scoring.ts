@@ -224,7 +224,8 @@ export function scoreHeard(
     if (!r1 || !r2) return { claimId, points: 0, heard: true, reason: "The judge gave no ruling." };
     if (r1.accepted !== r2.accepted) return { claimId, points: 0, heard: true, reason: "The two rulings disagree." };
     if (!r1.accepted) return { claimId, points: 0, heard: true, reason: r1.reason };
-    const quoted = [r1, r2].every((r) => r.quote.length > 0 && body.includes(r.quote));
+    // The judge is asked for a fragment of at least 4 characters copied from the entry.
+    const quoted = [r1, r2].every((r) => r.quote.trim().length >= 4 && body.includes(r.quote));
     if (!quoted) return { claimId, points: 0, heard: true, reason: "The quote isn't in the cited entry." };
     return { claimId, points: COURT.imaginedPerClaim, heard: true, reason: r1.reason };
   });
@@ -237,6 +238,9 @@ export function imaginedTotal(results: ImaginedResult[]): number {
 // ---------- 7-4: the decision ----------
 
 export type Method = "full" | "summary" | "short" | "adjourned";
+
+/** What flipped the pre-trial order: an upheld fact, accepted imagined claims, or the rule that decided. */
+export type ChangeCause = FactId | "imagined" | "fit" | "shorter" | "urgent";
 
 export interface RoadScore {
   road: RoadId;
@@ -256,7 +260,7 @@ export interface Verdict {
   close: boolean; // decided by the close-call rule
   reasonRule: 1 | 2 | 3 | 4 | 5;
   scores: Record<RoadId, RoadScore>;
-  changedBy: FactId[]; // facts that flipped the pre-trial order
+  changedBy: ChangeCause[]; // what flipped the pre-trial order (empty if it held)
   loserNext: Slot | null; // first fit for the other task in the next 7 days
   bothPossible: [Slot, Slot] | null;
   alsoToday: Slot | null; // where the other task still fits today, after the winner's slot
@@ -298,10 +302,21 @@ export function decide(
     const loser: RoadId | null = winner === null ? null : winner === "A" ? "B" : "A";
     const preLeader: RoadId | null =
       scores.A.pre.total === scores.B.pre.total ? null : scores.A.pre.total > scores.B.pre.total ? "A" : "B";
-    const changedBy =
-      winner !== null && preLeader !== null && preLeader !== winner
-        ? scores[winner].facts.filter((f) => f.points > 0).map((f) => f.fact)
-        : [];
+    // Only when the pre-trial leader lost: by points (upheld facts, accepted imagined claims) or by a rule.
+    const flipped = winner !== null && preLeader !== null && preLeader !== winner;
+    const changedBy: ChangeCause[] = !flipped
+      ? []
+      : rule === 2
+        ? [
+            ...scores[winner].facts.filter((f) => f.points > 0).map((f) => f.fact),
+            // Imagined claims count as a cause only when the winner would not have passed without them.
+            ...(scores[winner].imaginedPoints > 0 && scores[winner].total - scores[winner].imaginedPoints <= scores[loser!].total ? (["imagined"] as const) : []),
+          ]
+        : rule === 1
+          ? ["fit"]
+          : rule === 3
+            ? ["shorter"]
+            : ["urgent"];
     return {
       method: winner === null ? "adjourned" : method,
       winner,

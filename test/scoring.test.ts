@@ -292,3 +292,13 @@ test("a deadline that already passed does not block the trial day (waiting costs
   assert.equal(v.scores.A.pre.fits, true);
   assert.equal(v.scores.A.pre.waitLoss, 25);
 });
+
+test("imagined claims alone flip the order: the page names them instead of saying nothing changed", async () => {
+  const { decide } = await import("../src/court/scoring.ts");
+  const road = (id: "A" | "B") => ({ id, taskId: id, name: id, minutes: 60, deadline: null, postponed: 0, pastEvents: [] });
+  const score = (id: "A" | "B", pre: number, imagined: number) =>
+    ({ road: id, pre: { total: pre, room: 0, waitLoss: 0, postponed: 0 }, facts: [], factPoints: 0, imagined: [], imaginedPoints: imagined, total: pre + imagined }) as any;
+  const v = decide("2026-12-29", [], road("A"), road("B"), { A: score("A", 20, 10), B: score("B", 25, 0) });
+  assert.equal(v.winner, "A");
+  assert.deepEqual(v.changedBy, ["imagined"]);
+});

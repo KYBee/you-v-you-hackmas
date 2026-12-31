@@ -12,6 +12,10 @@ import { api, destroyAndConfirm, exec, prepareRoad, roadJob, sleep } from "./roa
 
 const arg = process.argv[2] ?? "example";
 const ATTEMPT = Number(process.argv[3] ?? 1);
+if (!Number.isInteger(ATTEMPT) || ATTEMPT < 1) {
+  console.error("attempt must be a whole number from 1");
+  process.exit(2);
+}
 async function loadCase(): Promise<CaseInput> {
   if (arg === "example") return EXAMPLE_CASE;
   if (arg.startsWith("court:")) {
@@ -81,13 +85,33 @@ if (spent === null || spent >= STOP_CENTS) {
   log("stop", spent === null ? "court-main spend estimate unavailable" : `court-main spend ${spent}¢ is at the stop line`);
   process.exit(4);
 }
+// Each attempt number is used once: records are write-once, so a second run would stop at a fingerprint mismatch.
+const used = await exec("court-main", `test -e ~/data/cases/${CASE}/01-case.json`);
+if (used.code === 0) {
+  log("stop", `attempt ${ATTEMPT} of ${TRIAL} was already run; use attempt ${ATTEMPT + 1}`);
+  process.exit(3);
+}
+// Never touch a Sprite this run did not make: stop if a road name is already taken.
+for (const n of roadNamesFor(TRIAL, ATTEMPT)) {
+  if (await api.get(n)) {
+    log("stop", `a Sprite named ${n} already exists; delete it or use another attempt number`);
+    process.exit(3);
+  }
+}
 const lock = await exec("court-main", `cd ~/app && node src/night/court-cli.ts lock ${CASE}`);
 if (lock.code !== 0) {
   log("stop", `case ${CASE} is locked by another run`);
   process.exit(3);
 }
 
-if (arg.startsWith("court:")) await exec("court-main", `cd ~/app && node src/night/court-cli.ts intake-lock ${TRIAL}`);
+if (arg.startsWith("court:")) {
+  const il = await exec("court-main", `cd ~/app && node src/night/court-cli.ts intake-lock ${TRIAL}`);
+  if (il.code !== 0) {
+    log("stop", "the intake screen could not be locked for this case");
+    await exec("court-main", `cd ~/app && node src/night/court-cli.ts unlock ${CASE}`);
+    process.exit(3);
+  }
+}
 
 async function cleanup() {
   // Only this run's two roads. Twice, a minute apart: a fork that was still in flight at the time limit is caught by the second pass.

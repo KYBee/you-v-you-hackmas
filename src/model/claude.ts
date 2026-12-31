@@ -1,47 +1,6 @@
-// Calls Claude Code non-interactively with every tool, MCP server, slash
-// command and auto-loaded setting turned off (brief §4-5). The answer must
-// come back as structured JSON matching the schema; anything else is a failure.
-
-export const CLAUDE_CODE_VERSION = "2.1.286";
-
-export type ModelName = "sonnet" | "opus";
-
-export function claudeArgv(opts: { model: ModelName; system: string; prompt: string; schema: object }): string[] {
-  return [
-    "claude",
-    "-p",
-    "--model",
-    opts.model,
-    "--tools",
-    "",
-    "--strict-mcp-config",
-    "--mcp-config",
-    '{"mcpServers":{}}',
-    "--disable-slash-commands",
-    "--setting-sources",
-    "",
-    "--safe-mode",
-    "--no-session-persistence",
-    "--output-format",
-    "json",
-    "--json-schema",
-    JSON.stringify(opts.schema),
-    "--system-prompt",
-    opts.system,
-    opts.prompt,
-  ];
-}
-
-/** Env for one run. The token only ever lives in this object, never in a file on a road. */
-export function claudeEnv(token: string): Record<string, string> {
-  return {
-    CLAUDE_CODE_OAUTH_TOKEN: token,
-    DISABLE_AUTOUPDATER: "1",
-    DISABLE_TELEMETRY: "1",
-    DISABLE_ERROR_REPORTING: "1",
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-  };
-}
+// Reads the answer of one model run. scripts/run-job.mjs starts Claude Code with every tool,
+// MCP server, slash command and auto-loaded setting turned off (brief §4-5); the answer must
+// come back as structured JSON matching the schema, and anything else is a failure.
 
 export interface ModelAnswer<T> {
   ok: boolean;
