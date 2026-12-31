@@ -1,25 +1,76 @@
 # You v. You
 
-A personal agent for evenings when you can't decide which of two tasks to do tomorrow.
-Two copies of the agent each live out one choice in their own Sprite, then argue it out in a small court.
-In the morning you get **one** task with a start and end time.
+**Can't decide between two things to do tomorrow? Two copies of your agent each live out one choice, then take each other to court. You get one task, with a start and end time.**
 
-Built for Fly.io Hack-mas 2026 on [Sprites](https://docs.fly.io/sprites/). Demo calendar: a **public** Google calendar with **fictional events**.
+<p align="center">
+  <img src="docs/media/demo.gif" width="440" alt="75-second demo, silent with captions: a gym trip and a blog draft go to trial and the blog draft wins">
+  <img src="docs/media/verdict-phone.png" width="204" alt="The verdict on a phone: Blog draft, 20:15 to 22:15, Gym 24 to 34, Blog draft 20 to 50">
+</p>
 
-![Verdict screen on a phone](docs/media/verdict-phone.png)
+<p align="center"><em>75-second demo, made from the saved records of a real run on Sprites. The calendar is a public demo calendar with fictional events.</em></p>
 
-![Demo (silent, captions)](docs/media/demo.gif)
+Built for [Fly.io Hack-mas 2026](https://fly.io/hackmas/) on [Sprites](https://docs.fly.io/sprites/).
+
+## Why it needs Sprites
+
+The two tomorrows are two real computers, not two prompts in one chat.
+
+- **Checkpoint and fork:** both Sprites are forked from one clean checkpoint, so each side starts from the same place and cannot see the other's day until both are finished.
+- **Connector:** a Custom API connector named `demo-calendar` reads the calendar. Only the court's Sprite can use it, and only to read one file.
+- **Network policy:** the forked Sprites are limited to the model's address, `api.anthropic.com`.
+- **Throwaway:** both forks are deleted before the verdict. The court's Sprite goes back to sleep.
+
+## A real trial
+
+Gym (100 minutes, no deadline, put off twice) against a blog draft (120 minutes, due January 2, never put off). The trial day is December 29, 2026, and only one evening slot is free.
+
+| | Gym | Blog draft |
+|---|---|---|
+| Before the trial | **24** | 20 |
+| Facts upheld in court | 0 | 25 |
+| Imagined claims accepted | 10 | 5 |
+| After the trial | 34 | **50** |
+
+**Verdict:** blog draft, 20:15–22:15. The gym next fits on January 3, 07:00–08:40.
+
+The gym was winning until the calendar was checked:
+
+- **Rejected:** the gym's "not done lately". The calendar has a gym session on Sunday, December 27.
+- **Upheld:** the blog's "tomorrow is the last chance" (15 points). A party and a family trip leave no other room before the deadline.
+- **Upheld:** the blog's "the other task can wait" (10 points). The gym still fits on three later days.
+
+This was the third of five full runs on Sprites. Imagined points change from run to run. The five ended 29–30, 24–45, 34–50, 34–55 and 34–55 (gym–blog). The gym won the first one as the shorter task in a close call ([test records, in Korean](docs/checks.md)).
+
+**It runs unattended end to end.** A one-time scheduled job on the Mac mini started the fifth run with no one at the keyboard. It read the case filed on the intake screen, forked both roads, made 11 model calls (12 with the intake check), deleted both roads, confirmed that they were gone from the Sprite list and produced the verdict (blog draft, 34–55).
 
 ## How a case runs
 
-1. **Intake (evening).** You file two tasks: name, minutes (travel included), deadline, how often you've put it off, and, optionally, past calendar events of that task. One model call checks that this is an ordinary task the app should handle; anything about health, legal or money matters, ending a relationship, danger or self-harm is not filed.
-2. **Evidence.** `court-main` reads the calendar through a Sprites **Custom API connector** and turns each entry into a numbered exhibit (E1, E2, …).
-3. **Two roads.** Two Sprites are forked from a clean checkpoint, `road-base`, that holds only Node and a pinned Claude Code. Each road imagines its side's tomorrow as three moments, writes a ten-minute starter note, then — after both days are revealed — picks fact issues, makes up to two imagined claims and may object to one of the other side's.
-4. **Judge.** Code computes the facts. A judge model hears only the imagined claims, twice and in reverse order the second time. It sees each claim, the imagined entry it cites and any objection — not the calendar titles, the scores or side labels.
-5. **Morning re-check.** The calendar is read again; if an entry changed, everything is recomputed and claims that leaned on the changed entry score 0.
+1. **Intake.** You file two tasks: name, minutes (travel included), deadline, how often you've put it off and, optionally, past calendar events of that task. One model call checks that this is an ordinary task the app should handle. Anything about health, legal or money matters, ending a relationship, danger or self-harm is not filed.
+2. **Evidence.** `court-main` reads the calendar through the connector and turns each entry into a numbered exhibit (E1, E2, …).
+3. **Two roads.** Two Sprites are forked from the checkpoint `road-base`, which holds only Node and a pinned Claude Code. Each road imagines its side's tomorrow as three moments and writes a ten-minute starter note. After both days are revealed, each side picks fact issues, makes up to two imagined claims and may object to one of the other side's.
+4. **Judge.** Code computes the facts. A judge model hears only the imagined claims, twice, in reverse order the second time. It sees each claim, the imagined entry it cites and any objection. It does not see the calendar titles, the scores or the side labels.
+5. **Re-check.** The calendar is read again. If an entry changed, everything is recomputed and claims that leaned on the changed entry score 0.
 6. **Verdict.** One task, its time slot, the score before and after the trial, three sentences of reasons, and when the other task fits next.
 
-**Who does what.** `court-main` (a Sprite) reads the calendar, runs the intake screen, keeps the records and makes the intake, judge and reasons calls. **The forking and deleting of the road Sprites is done by a small orchestrator on the owner's Mac mini** (`src/mac/`), using the owner's `fly` login. The Sprites do not fork themselves: we tested scoped Sprites tokens and could not find one that lets `court-main` fork roads without also being able to delete `court-main` itself (`docs/checks.md`).
+### What runs where
+
+| Where | What it does |
+|---|---|
+| `court-main` (Sprite) | Reads the calendar, serves the intake screen, keeps the records, makes the intake, judge and reasons calls |
+| `road-a-…`, `road-b-…` (Sprites) | Live out one choice each, write the claims and objections, then get deleted |
+| The owner's Mac mini (`src/mac/`) | Forks and deletes the roads, using the owner's `fly` login |
+
+**The Sprites do not fork themselves.** We tested scoped Sprites tokens and could not find one that lets `court-main` fork roads without also being able to delete `court-main` itself.
+
+## Real vs. imagined
+
+| Label | Looks like | Means |
+|---|---|---|
+| **REAL** | solid border, black label | read from the calendar, or a fact decided by code |
+| **YOU SAID** | double border, handwriting | what you typed at intake |
+| **IMAGINED** | dashed border, italic, hatched paper | written by a model; never used for the verdict text, the times or the 90 points |
+
+The labels differ in border and type, not just colour, so they stay apart in black and white. Rejected claims stay on the page with the claim text struck through.
 
 ## The score (100 points)
 
@@ -36,29 +87,6 @@ Built for Fly.io Hack-mas 2026 on [Sprites](https://docs.fly.io/sprites/). Demo 
 | Imagined claims | ≤ 10 | 5 each, only if the judge accepts it both times with a quote copied from the cited entry |
 
 A fact only counts if that side's advocate raises it; raising one that turns out false costs nothing. If only one task fits tomorrow, it wins. If both fit and the totals are within 5 points, the shorter task wins. If neither fits, the more urgent one gets 15 minutes. Otherwise court is adjourned.
-
-## Real vs. imagined
-
-| Label | Looks like | Means |
-|---|---|---|
-| **REAL** | solid border, black label | read from the calendar, or a fact decided by code |
-| **YOU SAID** | double border, handwriting | what you typed at intake |
-| **IMAGINED** | dashed border, italic, hatched paper | written by a model; never used for the verdict text, the times or the 90 points |
-
-The labels differ in border and type, not just colour, so they stay apart in black and white. Rejected claims stay on the page with the claim text struck through.
-
-## Example trial (real run on Sprites)
-
-Trial day 2026-12-29. Gym (100 min, no deadline, put off twice) vs. a blog draft (120 min, due 2027-01-02, never put off). The demo calendar has work 08:30–18:00, dinner 19:00–20:00 and a family trip from Dec 31 to Jan 2.
-
-- Before the trial: **Gym 24 · Blog draft 20**.
-- The gym's "not done lately" is rejected: the calendar has a gym session on Sunday Dec 27.
-- The blog's "tomorrow is the last chance" (15) and "the gym can wait" (10) are upheld.
-- After the trial (third of four full runs): **Gym 34 · Blog draft 50**. Verdict: **Blog draft, 20:15–22:15**. The gym next fits on 2027-01-03 07:00–08:40.
-
-Imagined points change from run to run; the five full runs on Sprites ended 29–30, 24–45, 34–50, 34–55 and 34–55 (`docs/checks.md`).
-
-**It runs unattended end to end.** The fifth run was started once by a scheduled job on the Mac mini, with no one at the keyboard: it read the case filed on the intake screen, forked both roads, made 11 model calls (12 with the intake check), deleted both roads, confirmed the Sprite list was empty and produced the verdict (Blog draft 20:15–22:15, 34–55). court-main went back to sleep afterwards.
 
 ## Safety and permissions
 
