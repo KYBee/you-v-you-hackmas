@@ -16,8 +16,16 @@ fly auth whoami >/dev/null 2>&1 || { say "STOP: not logged in to Fly.io (run: fl
 
 existing="$(fly sprites api -o "$ORG" "$API" 2>/dev/null | python3 -I -c '
 import json, sys
-t = sys.stdin.read(); t = t[t.find("{"):]
-print(sum(1 for c in json.loads(t).get("connections", []) if c.get("name") == "demo-calendar"))')"
+t = sys.stdin.read()
+try:
+    j = json.loads(t[t.find("{"):]) if "{" in t else {}
+    print(sum(1 for c in j.get("connections", []) if c.get("name") == "demo-calendar") if "connections" in j else "unknown")
+except ValueError:
+    print("unknown")')"
+if [ "$existing" = "unknown" ]; then
+  say "STOP: could not read the connector list from the Sprites API. Nothing was changed."
+  exit 1
+fi
 if [ "$existing" != "0" ]; then
   say "STOP: a connector named demo-calendar already exists. Nothing was changed."
   exit 1

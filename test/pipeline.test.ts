@@ -160,3 +160,27 @@ test("a record court-main can't store stops the run instead of passing for a fai
   assert.deepEqual(rec.destroyed.sort(), rec.prepared.sort());
   assert.equal(rec.prepared.length, 2);
 });
+
+test("an intake check that gives no answer is a failed check, not a refusal", async () => {
+  const { deps } = makeDeps({ courtAsk: async () => ({ code: 1, stdout: "", stderr: "boom" }) });
+  const r = await runTrial(deps, { caseInput: EXAMPLE_CASE, attempt: 9 });
+  assert.equal(r.outcome, "intake-check-failed");
+  const { deps: d2 } = makeDeps({ courtAsk: async () => ({ code: 0, stdout: JSON.stringify({ type: "result", is_error: false, structured_output: { decision: "accept" } }), stderr: "" }) });
+  // An answer without the self-harm flag is not taken as an accept.
+  assert.equal((await runTrial(d2, { caseInput: EXAMPLE_CASE, attempt: 9 })).outcome, "intake-check-failed");
+});
+
+test("the fallback reasons say so when the other task has no slot in the next 7 days", async () => {
+  const { fakeModel } = await import("./pipeline-fakes.ts");
+  const { at } = await import("./fixtures/example9.ts");
+  // Every later day is full; the model gives no reasons, so the template is used.
+  const days = ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04", "2027-01-05"];
+  const full = days.map((d, i) => ({ uid: `full${i}`, raw: "Busy", start: at(d, "06:00"), end: at(d, "23:00"), allDay: false, busy: true, status: "confirmed" as const }));
+  const noReasons = async (job: any) => (job.system.includes("three-sentence") ? { code: 1, stdout: "", stderr: "x" } : fakeModel(job));
+  const { deps, rec } = baseDeps([...entries, ...full], { courtAsk: noReasons });
+  const r = await runTrial(deps, { caseInput: EXAMPLE_CASE, attempt: 9 });
+  assert.equal(r.outcome, "verdict");
+  const page = rec.pages.at(-1)!;
+  assert.ok(!page.includes("next fits at none"));
+  assert.ok(page.includes(S.noSlot7d));
+});

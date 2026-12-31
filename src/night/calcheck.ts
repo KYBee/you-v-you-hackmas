@@ -24,6 +24,8 @@ console.log(`calendar entries 12-20..01-10: ${entries.length} (Work occurrences:
 // A refusal means the connector's policy answered: 403 for another path, 405 for a write. A 500 is not a refusal.
 console.log(`other path: HTTP ${other.status}${other.status === 403 ? " (refused)" : " (NOT the expected 403)"}`);
 console.log(`write request: HTTP ${write.status}${write.status === 405 ? " (refused)" : " (NOT the expected 405)"}`);
-const pass = entries.length === 9 && work === 4 && other.status === 403 && write.status === 405;
-console.log(pass ? "OK Demo calendar is connected" : "CHECK the numbers above");
+// Pass = the connector reads iCal and refuses the rest. The counts only say whether this is the demo calendar.
+const pass = other.status === 403 && write.status === 405;
+const demo = entries.length === 9 && work === 4;
+console.log(pass ? `OK calendar is connected${demo ? " (demo calendar)" : " (not the demo calendar: 9 entries and 4 Work expected for the example case)"}` : "CHECK the refusals above");
 process.exit(pass ? 0 : 1);

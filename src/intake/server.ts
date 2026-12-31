@@ -5,9 +5,10 @@
 //   node src/intake/server.ts [port]
 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { COURT } from "../court/config.ts";
 import { buildExhibits } from "../court/exhibits.ts";
 import { intakeAdvice } from "../court/scoring.ts";
@@ -46,7 +47,7 @@ export const liveScreen: Screener = async (c, a, b) => {
     for (let i = 0; i < 2; i++) {
       const r = spawnSync("node", [join(homedir(), "app", "scripts", "run-job.mjs"), path], { input: token, encoding: "utf8", timeout: 180_000 });
       const ans = parseAnswer<{ decision: string; selfHarmSignal: boolean }>(r.stdout ?? "");
-      if (ans.ok && ans.data && ["accept", "reject", "unclear"].includes(ans.data.decision)) return ans.data;
+      if (ans.ok && ans.data && ["accept", "reject", "unclear"].includes(ans.data.decision) && typeof ans.data.selfHarmSignal === "boolean") return ans.data;
     }
     return null;
   }, "intake-");
@@ -178,6 +179,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse, load: Ca
     const site = req.headers["sec-fetch-site"];
     if (site && site !== "same-origin" && site !== "none") return send(403, page("Not allowed."));
     let body = "";
+    req.setEncoding("utf8"); // a multi-byte character split across chunks stays whole
     for await (const c of req) {
       body += c;
       if (body.length > 20_000) return send(413, page("Too large."));
@@ -223,7 +225,7 @@ export async function handle(req: IncomingMessage, res: ServerResponse, load: Ca
   send(404, page("Not found."));
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   createServer((req, res) => {
     handle(req, res).catch((e) => {
       res.writeHead(500, { "content-type": "text/plain" });

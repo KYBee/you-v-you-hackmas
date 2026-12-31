@@ -29,7 +29,7 @@ export function toDiary(side: RoadId, data: any): DiaryEntry[] {
  * facts don't have, does not name the winner first, or says the loser wins.
  */
 export function reasonsOk(sentences: string[], facts: string, winner: string | null = null, loser: string | null = null): boolean {
-  if (!Array.isArray(sentences) || sentences.length !== 3 || sentences.some((s) => typeof s !== "string")) return false;
+  if (!Array.isArray(sentences) || sentences.length !== 3 || sentences.some((s) => typeof s !== "string" || !s.trim())) return false;
   const known = new Set((facts.match(/\d+/g) ?? []).map((n) => String(Number(n))));
   if (!sentences.every((s) => (s.match(/\d+/g) ?? []).every((n) => known.has(String(Number(n)))))) return false;
   const text = sentences.join(" ").toLowerCase();

@@ -96,7 +96,8 @@ export function refreshDeadline(r: Road, night: Exhibit[], morning: Exhibit[]): 
   const same = cal(morning).find((x) => x.id === r.deadlineExhibit);
   // Same event, new day: other occurrences of a recurring event keep their night keys, so skip those.
   const nightKeys = new Set(cal(night).map((x) => x.key));
-  const moved = before ? cal(morning).filter((x) => uid(x) === uid(before) && !nightKeys.has(x.key)) : [];
+  // An event without a UID can't be followed: any other UID-less event would match it.
+  const moved = before && uid(before) ? cal(morning).filter((x) => uid(x) === uid(before) && !nightKeys.has(x.key)) : [];
   const e = same ?? (moved.length === 1 ? moved[0] : undefined);
   return e ? { ...r, deadline: eventDeadline(e) } : r;
 }
@@ -160,7 +161,7 @@ export interface RunOptions {
 }
 
 export interface TrialResult {
-  outcome: "verdict" | "adjourned-calendar" | "adjourned-picked-event" | "rejected-intake";
+  outcome: "verdict" | "adjourned-calendar" | "adjourned-picked-event" | "rejected-intake" | "intake-check-failed";
   method?: string;
   notices: string[];
   winner?: string | null;
@@ -253,13 +254,14 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
   const intake = c.screened
     ? { decision: c.screened.decision, selfHarmSignal: false }
     : await ask<{ decision: string; selfHarmSignal: boolean }>("intake", () => deps.courtAsk(intakeJob(a, b, c.note)), (x) => {
-        if (!["accept", "reject", "unclear"].includes(x?.decision)) throw new Error("intake shape");
+        if (!["accept", "reject", "unclear"].includes(x?.decision) || typeof x?.selfHarmSignal !== "boolean") throw new Error("intake shape");
         return x;
       });
   log("intake", { decision: intake?.decision, advice: intakeAdvice(TRIAL, exhibits, a, b) });
   if (intake?.decision !== "accept" || intake.selfHarmSignal) {
     notices.push(S.intakeRejected);
-    return { outcome: "rejected-intake", notices, roadsDeleted, calls };
+    // No answer at all is a failure of the check, not a refusal: the runner exits 1 for it.
+    return { outcome: intake ? "rejected-intake" : "intake-check-failed", notices, roadsDeleted, calls };
   }
   await deps.save("01-case", "case", { trialDate: TRIAL, timeZone: tz, input: c, roads: { A: a, B: b }, stage: "intake" });
   await deps.save("02-exhibits", "exhibit", { fetchedAt, source: "demo-calendar (public)", exhibits });
@@ -358,7 +360,8 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
       }
     }
     if (Object.values(roadsDeleted).some((x) => !x)) notices.push(S.roadNotDeleted);
-    await deps.save("07-roads", "attempt", { roads: roadNames, deleted: roadsDeleted, at: new Date().toISOString() });
+    // A failed save here must not hide the error that ended the try block.
+    await deps.save("07-roads", "attempt", { roads: roadNames, deleted: roadsDeleted, at: new Date().toISOString() }).catch((e) => log("save-failed", { name: "07-roads", error: String(e).slice(0, 160) }));
   }
 
   // ---- hearing ----
@@ -418,8 +421,9 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
   const method = !briefs && v.method === "full" ? "summary" : v.method;
 
   // ---- reasons ----
-  const winner = v.winner ? (v.winner === "A" ? a : b) : null;
-  const loser = v.winner === "A" ? b : v.winner === "B" ? a : null;
+  // The roads as heard: a deadline may have moved at the re-check.
+  const winner = v.winner ? (v.winner === "A" ? ha : hb) : null;
+  const loser = v.winner === "A" ? hb : v.winner === "B" ? ha : null;
   const fmt = (s: { start: number; end: number } | null) => (s ? `${localDate(s.start, tz)} ${localHHMM(s.start, tz)}-${localHHMM(s.end, tz)}` : "none");
   const factsText = [
     `Winner: ${winner?.name ?? "none (adjourned)"} at ${fmt(v.slot)}${v.short ? " (15 minutes)" : ""}.`,
@@ -439,7 +443,7 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
     : [
         `${winner ? `${winner.name} wins` : "Court is adjourned"}.`,
         `Before the trial the scores were ${v.scores.A.pre.total} and ${v.scores.B.pre.total}; after it, ${v.scores.A.total} and ${v.scores.B.total}.`,
-        loser ? (v.alsoToday ? `${loser.name} also fits today at ${fmt(v.alsoToday)}.` : `${loser.name} next fits at ${fmt(v.loserNext)}.`) : "No task fits today.",
+        loser ? (v.alsoToday ? `${loser.name} also fits today at ${fmt(v.alsoToday)}.` : v.loserNext ? `${loser.name} next fits at ${fmt(v.loserNext)}.` : `${loser.name}: ${S.noSlot7d}`) : "No task fits today.",
       ];
   if (!good) log("reasons-template", "model reasons missing or added new numbers");
 

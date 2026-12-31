@@ -45,8 +45,16 @@ export async function prepareRoad(name: string, log: Log, files: Record<string, 
   log("gate", { name, ok: problems.length === 0, problems });
   if (problems.length) throw new Error(`gate failed for ${name}`);
   await api.call("POST", `/v1/sprites/${name}/policy/network`, { rules: [{ domain: "api.anthropic.com", action: "allow" }] });
+  // Model host reachable; everything else (internet, Sprites API, any connector) closed; no secrets.
+  const closed = (p: string) =>
+    /api\.anthropic\.com\S* (401|404|200)/.test(p) &&
+    /example\.com (000|blocked)/.test(p) &&
+    /api\.sprites\.dev\S* (000|blocked)/.test(p) &&
+    /connectors\s+0\b/.test(p) &&
+    /no-secrets/.test(p);
+  // The network policy can take a moment to apply: retry until it holds, but never past a secret on disk.
   let probe = "";
-  for (let i = 0; i < 6 && !/no-secrets/.test(probe); i++) {
+  for (let i = 0; i < 6 && !closed(probe) && !/SECRETS-PRESENT/.test(probe); i++) {
     if (i) await sleep(5000);
     probe = (
       await exec(
@@ -56,14 +64,7 @@ export async function prepareRoad(name: string, log: Log, files: Record<string, 
     ).stdout;
   }
   log("probe", { name, out: probe.trim().split("\n") });
-  // Model host reachable; everything else (internet, Sprites API, any connector) closed; no secrets.
-  if (
-    !/api\.anthropic\.com\S* (401|404|200)/.test(probe) ||
-    !/example\.com (000|blocked)/.test(probe) ||
-    !/api\.sprites\.dev\S* (000|blocked)/.test(probe) ||
-    !/connectors\s+0\b/.test(probe) ||
-    /SECRETS-PRESENT/.test(probe)
-  ) {
+  if (!closed(probe)) {
     throw new Error(`probe failed for ${name}`);
   }
   for (const [path, body] of Object.entries(files)) {

@@ -78,5 +78,6 @@ export function minutes(n: number): number {
 }
 
 export function lengthMinutes(start: number, end: number): number {
-  return Math.round((end - start) / MINUTE);
+  // Whole minutes only: 59 min 31 s of room does not hold a 60-minute task.
+  return Math.floor((end - start) / MINUTE);
 }

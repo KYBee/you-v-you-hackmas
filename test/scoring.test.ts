@@ -317,3 +317,23 @@ test("what changed uses the close-call rule: imagined points that crossed the 5-
   assert.equal(v2.winner, "B");
   assert.deepEqual(v2.changedBy, ["F2"]);
 });
+
+test("a close call won by the shorter task names the facts that closed the gap", async () => {
+  const { decide } = await import("../src/court/scoring.ts");
+  const road = (id: "A" | "B", minutes: number) => ({ id, name: id, minutes, deadline: null, postponed: 0, pastEvents: [] });
+  const score = (id: "A" | "B", pre: number, fact: number) =>
+    ({ road: id, pre: { total: pre, room: 0, waitLoss: 0, postponed: 0 }, facts: fact ? [{ fact: "F2", points: fact }] : [], factPoints: fact, imagined: [], imaginedPoints: 0, total: pre + fact }) as any;
+  const v = decide("2026-12-29", [], road("A", 120), road("B", 60), { A: score("A", 30, 0), B: score("B", 20, 10) });
+  assert.equal(v.winner, "B");
+  assert.deepEqual(v.changedBy, ["F2", "shorter"]);
+});
+
+test("free time is counted in whole minutes: 59 min 31 s does not hold a 60-minute task", async () => {
+  const { lengthMinutes } = await import("../src/court/time.ts");
+  assert.equal(lengthMinutes(0, 59 * 60_000 + 31_000), 59);
+});
+
+test("reasons with an empty sentence are not accepted", async () => {
+  const { reasonsOk } = await import("../src/model/validate.ts");
+  assert.equal(reasonsOk(["Blog draft wins.", "", " "], "", "Blog draft", "Gym"), false);
+});

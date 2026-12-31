@@ -321,7 +321,7 @@ export function decide(
         : rule === 1
           ? ["fit"]
           : rule === 3
-            ? ["shorter"]
+            ? [...scores[winner].facts.filter((f) => f.points > 0).map((f) => f.fact), "shorter"]
             : ["urgent"];
     return {
       method: winner === null ? "adjourned" : method,

@@ -57,6 +57,9 @@ export function pipeSecret(secretPath: string, road: string, command: string[], 
     // If the road side ends first, the pipe closes: ignore EPIPE and stop the reader.
     dst.stdin.on("error", () => {});
     src.on("error", () => dst.kill("SIGTERM"));
+    // A failed token read shows up as a road-side auth error; say where it came from.
+    let srcCode: number | null = null;
+    src.on("close", (c) => (srcCode = c));
     dst.on("error", (e) => {
       clearTimeout(timer);
       src.kill("SIGTERM");
@@ -68,7 +71,8 @@ export function pipeSecret(secretPath: string, road: string, command: string[], 
     dst.on("close", (code) => {
       clearTimeout(timer);
       src.kill("SIGTERM");
-      resolve({ code: code ?? 1, stdout: mask(stdout), stderr: mask(stderr) });
+      const note = srcCode ? ` [token read on court-main exited ${srcCode}]` : "";
+      resolve({ code: code ?? 1, stdout: mask(stdout), stderr: mask(stderr + note) });
     });
   });
 }

@@ -112,6 +112,14 @@ if (arg.startsWith("court:")) {
     await exec("court-main", `cd ~/app && node src/night/court-cli.ts unlock ${CASE}`);
     process.exit(3);
   }
+  // An edit saved between the first read and the lock would be lost: stop and let the next run pick it up.
+  const now = await loadCase().catch(() => null);
+  if (JSON.stringify(now) !== JSON.stringify(caseInput)) {
+    log("stop", "the filed case changed while the run was starting; start it again");
+    await exec("court-main", `rm -f ~/data/cases/${TRIAL}/intake-locked.json`);
+    await exec("court-main", `cd ~/app && node src/night/court-cli.ts unlock ${CASE}`);
+    process.exit(3);
+  }
 }
 
 async function cleanup() {
@@ -123,9 +131,10 @@ let exitCode = 0;
 const deadline = new Promise<never>((_, rej) => setTimeout(() => rej(new Error("45-minute limit")), LIMIT_MS));
 Promise.race([runTrial(deps, { caseInput, attempt: ATTEMPT }), deadline])
   .then(async (r) => {
-    log("done", { ...r, roadsLeft: await api.listNames("road-") });
-    // The filed case can't be heard as it is: open the intake screen again so it can be refiled.
-    if (r.outcome === "adjourned-picked-event" && arg.startsWith("court:")) await exec("court-main", `rm -f ~/data/cases/${TRIAL}/intake-locked.json`);
+    log("done", { ...r, roadsLeft: await api.listNames("road-").catch((e) => [`list failed: ${String(e).slice(0, 80)}`]) });
+    // No verdict was given: open the intake screen again so the case can be edited or refiled.
+    if (r.outcome !== "verdict" && arg.startsWith("court:")) await exec("court-main", `rm -f ~/data/cases/${TRIAL}/intake-locked.json`);
+    if (r.outcome === "intake-check-failed") exitCode = 1;
     if (Object.values(r.roadsDeleted).some((x) => !x)) exitCode = 5;
   })
   .catch(async (e) => {
