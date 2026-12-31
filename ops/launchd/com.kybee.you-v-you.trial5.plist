@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- One unattended full trial (the fifth and last allowed): the case filed on the intake screen
+<!-- Example: a copy of the job as it ran. /path/to/you-v-you stands for your clone of this repo.
+     One unattended full trial (the fifth and last allowed): the case filed on the intake screen
      for 2026-12-29, run by the Mac mini (forks and deletes the roads). Fires once at 15:58 on Dec 30.
      Remove after it ran: launchctl bootout gui/$(id -u)/com.kybee.you-v-you.trial5 -->
 <plist version="1.0">
@@ -10,7 +11,7 @@
   <array>
     <string>/bin/zsh</string>
     <string>-lc</string>
-    <string>cd ~/workspace/tools/you-v-you &amp;&amp; mkdir -p .local/logs &amp;&amp; node src/mac/trial.ts court:2026-12-29 5 &gt;&gt; .local/logs/trial-attempt5.log 2&gt;&amp;1</string>
+    <string>cd /path/to/you-v-you &amp;&amp; mkdir -p .local/logs &amp;&amp; node src/mac/trial.ts court:2026-12-29 5 &gt;&gt; .local/logs/trial-attempt5.log 2&gt;&amp;1</string>
   </array>
   <key>StartCalendarInterval</key>
   <dict>

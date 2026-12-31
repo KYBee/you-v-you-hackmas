@@ -150,6 +150,18 @@ Short English summary of [docs/checks.md](docs/checks.md) (Korean, with dates):
 - **From inside a road:** no usable connector (a direct call is 403); exec, create and checkpoint on other Sprites are 403; changing its own network policy is 403 `network_policy_read_only`; other roads and the Sprites API are unreachable.
 - **Why the Mac mini forks.** A Sprites token scoped to `road-*` names cannot fork from `court-main` (403). A token that can create the new names needs `*`, which could also delete `court-main`.
 
+From the fifth run's log on the Mac mini (`run-log.json`, one record per line; the spend check, the exhibit list and the model-call records are left out). Road B's gate and probe records are the same as road A's:
+
+```
+{"at": "2026-12-30T06:58:21.492Z", "step": "forked", "detail": "road-b-2026-12-29-5"}
+{"at": "2026-12-30T06:58:21.614Z", "step": "forked", "detail": "road-a-2026-12-29-5"}
+{"at": "2026-12-30T06:58:26.927Z", "step": "gate", "detail": {"name": "road-a-2026-12-29-5", "ok": true, "problems": []}}
+{"at": "2026-12-30T06:58:32.961Z", "step": "probe", "detail": {"name": "road-a-2026-12-29-5", "out": ["https://api.anthropic.com/v1/models 401", "https://example.com 000", "blocked", "https://api.sprites.dev/v1/sprites 000", "blocked", "connectors 0", "no-secrets"]}}
+{"at": "2026-12-30T06:59:30.866Z", "step": "deleted", "detail": {"name": "road-a-2026-12-29-5", "checks": 1}}
+{"at": "2026-12-30T06:59:36.804Z", "step": "deleted", "detail": {"name": "road-b-2026-12-29-5", "checks": 1}}
+{"at": "2026-12-30T07:00:20.798Z", "step": "done", "detail": {"outcome": "verdict", "method": "full", "notices": [], "winner": "Blog draft", "before": [24, 20], "after": [34, 55], "roadsDeleted": {"road-a-2026-12-29-5": true, "road-b-2026-12-29-5": true}, "calls": 11, "roadsLeft": []}}
+```
+
 ## Built with
 
 Claude Code (Claude Opus 5.5) wrote the code. OpenAI Codex did a read-only review. Code comments that say "brief §N" point to the private design brief, which is not in this repo. In the app, Claude Sonnet plays the two roads and screens intake, and Claude Opus is the judge and writes the reasons. Libraries: [ical.js](https://github.com/kewisch/ical.js) (MPL-2.0); dev: TypeScript, Playwright.
