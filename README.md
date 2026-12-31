@@ -39,7 +39,7 @@ The gym was winning until the calendar was checked:
 - **Upheld:** the blog's "tomorrow is the last chance" (15 points). A party and a family trip leave no other room before the deadline.
 - **Upheld:** the blog's "the other task can wait" (10 points). The gym still fits on three later days.
 
-This was the third of five full runs on Sprites. Imagined points change from run to run. The five ended 29–30, 24–45, 34–50, 34–55 and 34–55 (gym–blog). The gym won the first one as the shorter task in a close call ([test records, in Korean](docs/checks.md)).
+This was the third of six full runs on Sprites. Imagined points change from run to run. The six ended 29–30, 24–45, 34–50, 34–55, 34–55 and 34–50 (gym–blog). The gym won the first one as the shorter task in a close call ([test records, in Korean](docs/checks.md)).
 
 **It runs unattended end to end.** A one-time scheduled job on the Mac mini started the fifth run with no one at the keyboard. It read the case filed on the intake screen, forked both roads, made 11 model calls (12 with the intake check), deleted both roads, confirmed that they were gone from the Sprite list and produced the verdict (blog draft, 34–55).
 
@@ -144,7 +144,7 @@ node src/mac/trial.ts example 2            # each run needs a new attempt number
 
 Short English summary of [docs/checks.md](docs/checks.md) (Korean, with dates):
 
-- **Five full runs on Sprites, Dec 28–30.** Each forked two roads from `road-base`, made 12 model calls (11 plus the intake check in the fifth) in about two minutes and deleted both roads. The fifth was started by a one-time scheduled job with no one at the keyboard, and afterwards no road Sprites were left in the list.
+- **Six full runs on Sprites, Dec 28–31.** Each forked two roads from `road-base`, made 12 model calls (11 plus the intake check in the fifth and sixth) in about two minutes and deleted both roads. The fifth was started by a one-time scheduled job with no one at the keyboard, and afterwards no road Sprites were left in the list.
 - **Roads are short-lived and capped.** In the third and fourth runs the roads were up for 71–94 seconds. Forks do not inherit a spend limit, so each road gets its own $0.50 limit.
 - **The connector** read the demo calendar (9 events); other paths were refused (403) and writes were refused (405).
 - **From inside a road:** no usable connector (a direct call is 403); exec, create and checkpoint on other Sprites are 403; changing its own network policy is 403 `network_policy_read_only`; other roads and the Sprites API are unreachable.
