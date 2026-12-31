@@ -8,7 +8,7 @@ Built for Fly.io Hack-mas 2026 on [Sprites](https://docs.fly.io/sprites/). Demo 
 
 ![Verdict screen on a phone](docs/media/verdict-phone.png)
 
-![Draft demo (silent, captions)](docs/media/demo.gif)
+![Demo (silent, captions)](docs/media/demo.gif)
 
 ## How a case runs
 
@@ -75,7 +75,7 @@ Imagined points change from run to run; the five full runs on Sprites ended 29â€
 - **The intake screen has no login of its own**; it relies on the private Sprite URL and listens only on 127.0.0.1.
 - **No nightly schedule is switched on.** The 01:00 / 04:00 / 06:30 runs are not installed; each trial so far was started by hand or by a one-time scheduled job on the Mac mini.
 - The Mac mini must be on for a trial; the Sprites alone cannot fork their own roads.
-- If a fork fails, the court gives a summary judgment instead of the separate-folder fallback in the brief.
+- If a fork fails, the court gives a summary judgment on the evidence alone.
 - The reasons check rejects reasons that name the wrong winner or add numbers, but it cannot catch every new fact written without numbers.
 - One user, two choices, English screens.
 
@@ -85,7 +85,7 @@ Needs Node 26+, `flyctl` 0.5.34+ logged in to a Sprites 2 organization (add `-o 
 
 ```sh
 npm ci
-npm test                                   # 54 tests, no network
+npm test                                   # 55 tests, no network
 fly sprites create court-main --skip-console --max-cpus 1 --max-ram-gb 2
 # make the clean checkpoint before any secret, service or automation exists:
 fly sprites api -s court-main /checkpoint -X POST -H 'Content-Type: application/json' -d '{"id":"road-base"}'
