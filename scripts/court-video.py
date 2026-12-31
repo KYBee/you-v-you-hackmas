@@ -138,7 +138,7 @@ def you(c, x, y, s, sweater, face=1, rh=None, lh=None, mouth='flat', brow=0, leg
     if front: front(c)
     c.restore()
 
-def caption(c, s, t0, t):
+def caption(c, s, t0, t, link=None):
     c.drawRect(skia.Rect.MakeXYWH(0, 868, W, 212), P(INK)); c.drawRect(skia.Rect.MakeXYWH(0, 868, W, 7), P(GOLD))
     k = ease(seg(t, t0, t0 + .3)); z = 58
     ls = s.split('\n') if '\n' in s else wrap(s, 'serif', z, 990)
@@ -147,6 +147,7 @@ def caption(c, s, t0, t):
         while len(wrap(s, 'serif', z, mw - 10)) == len(ls): mw -= 10
         ls = wrap(s, 'serif', z, mw)
     y = 940 + (0 if len(ls) > 1 else 30)
+    if link: y = 940; text(c, link, W / 2, 1006 + (1 - k) * 18, 'b', 50, GOLD, a=k)
     for i, l in enumerate(ls): text(c, l, W / 2, y + i * 62 + (1 - k) * 18, 'serif', z, WHITE, a=k)
     text(c, 'Drawn re-enactment of a real run  ·  Demo calendar, fictional events', W / 2, 1064, 'sb', 31, 0xFFDEDEE2)
 
@@ -337,7 +338,7 @@ def s_imag(c, t):
             box(c, 312, 330, 456, 356, r=22, dash=[16, 11]); tag(c, 'IMAGINED', W / 2, 352, z=32, solid=False, al='c')
             text(c, 'Claims from the', W / 2, 452, 'serifi', 46); text(c, 'imagined evenings', W / 2, 504, 'serifi', 46)
             text(c, 'Gym', 424, 578, 'b', 40, RED); text(c, '+10', 424, 654, 'blk', 74, RED); text(c, 'Blog', 656, 578, 'b', 40, GREEN); text(c, '+5', 656, 654, 'blk', 74, GREEN)
-    caption(c, 'Imagination counts for 10 points at most.', T['imag'], t)
+    caption(c, 'Imagination counts for\n10 points at most, per side.', T['imag'], t)
 
 def gavel(c, x, y, rot):
     c.save(); c.translate(x, y); c.rotate(rot)
@@ -374,7 +375,7 @@ def s_verdict(c, t):
                 text(c, v, x0 + wa + 88, 638, 'blk', 120, INK, 'l')
                 if win and u > 1.7: text(c, 'CHOSEN', cx, 680, 'b', 30, GREEN)
             text(c, 'Gym next: Sun, Jan 3, 07:00–08:40', W / 2, 776, 'sb', 43)
-    if u > 3.6: caption(c, 'You v. You, on Fly.io Sprites.', T['verdict'] + 3.6, t)
+    if u > 2.5: caption(c, 'You v. You, on Fly.io Sprites.', T['verdict'] + 2.5, t, 'github.com/KYBee/you-v-you-hackmas')
     else: caption(c, 'One thing to do, with a start and end time.' if u > 1 else 'Verdict!', T['verdict'] + (1 if u > 1 else 0), t)
 
 SC = [('hook', s_hook), ('fork', s_fork), ('days', s_days), ('court', s_court), ('no', s_no), ('last', s_last), ('wait', s_wait), ('imag', s_imag), ('verdict', s_verdict)]
