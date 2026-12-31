@@ -42,7 +42,7 @@ export const S = {
   forks: "Forked from checkpoint",
   footer: "Imagined entries are fiction written by AI. They are not predictions.",
   demoCal: "Demo calendar (public, fictional events)",
-  orchestration: "Roads were forked and deleted by the owner's Mac mini; the court runs on the Sprite court-main.",
+  orchestration: "The owner's Mac mini ran the trial steps and the scoring, and forked and deleted the roads; the Sprite court-main read the calendar, made the judge and reasons calls and keeps the records.",
   rows: { room: "Room in the day", waitLoss: "What waiting costs", postponed: "Times postponed", facts: "Fact issues", imagined: "Imagined claims", total: "Total" },
   factNames: { F1: "Tomorrow is the last chance", F2: "The other task can wait", F3: "Not done lately" },
 } as const;

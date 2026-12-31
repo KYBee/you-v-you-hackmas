@@ -59,6 +59,9 @@ export const EXAMPLE_CASE: CaseInput = {
   },
 };
 
+/** The two road Sprites of one run; cleanup deletes only these. */
+export const roadNamesFor = (trialDate: string, attempt: number): string[] => [`road-a-${trialDate}-${attempt}`, `road-b-${trialDate}-${attempt}`];
+
 export function resolveRoads(c: CaseInput, exhibits: Exhibit[]): { a: Road; b: Road } {
   const make = (id: RoadId, r: RoadInput): Road => {
     let deadline: number | null = null;
@@ -212,7 +215,7 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
   await deps.save("02-exhibits", "exhibit", { fetchedAt, source: "demo-calendar (public)", exhibits });
 
   // ---- two roads ----
-  const roadNames = [`road-a-${TRIAL}-${attempt}`, `road-b-${TRIAL}-${attempt}`];
+  const roadNames = roadNamesFor(TRIAL, attempt);
   let diaries: DiaryEntry[] = [];
   let briefs: { a: Brief; b: Brief } | null = null;
   const starters: Record<RoadId, string[]> = { A: [], B: [] };

@@ -6,7 +6,8 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { EXAMPLE_CASE, runTrial, validateCase, type CaseInput, type Deps } from "../night/pipeline.ts";
+import { EXAMPLE_CASE, roadNamesFor, runTrial, validateCase, type CaseInput, type Deps } from "../night/pipeline.ts";
+import { cleanupOwnRoads } from "./cleanup.ts";
 import { api, destroyAndConfirm, exec, prepareRoad, roadJob, sleep } from "./roads.ts";
 
 const arg = process.argv[2] ?? "example";
@@ -89,11 +90,8 @@ if (lock.code !== 0) {
 if (arg.startsWith("court:")) await exec("court-main", `cd ~/app && node src/night/court-cli.ts intake-lock ${TRIAL}`);
 
 async function cleanup() {
-  // Twice, a minute apart: a fork that was still in flight at the time limit is caught by the second pass.
-  for (let pass = 0; pass < 2; pass++) {
-    for (const n of await api.listNames("road-")) await destroyAndConfirm(n, log);
-    if (pass === 0) await sleep(60_000);
-  }
+  // Only this run's two roads. Twice, a minute apart: a fork that was still in flight at the time limit is caught by the second pass.
+  await cleanupOwnRoads(roadNamesFor(TRIAL, ATTEMPT), { list: () => api.listNames("road-"), destroy: (n) => destroyAndConfirm(n, log), sleep });
 }
 
 let exitCode = 0;

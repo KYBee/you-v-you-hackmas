@@ -118,7 +118,8 @@ async function run(names: string[]) {
 
 async function main() {
   const names = [`road-a-smoke-${stamp.slice(11, 19)}`, `road-b-smoke-${stamp.slice(11, 19)}`];
-  for (const old of await api.listNames("road-")) {
+  // Only this run's own names; other Sprites starting with "road-" are left alone.
+  for (const old of (await api.listNames("road-")).filter((n) => names.includes(n))) {
     log("cleanup-old", old);
     await destroyAndConfirm(old);
   }

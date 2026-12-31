@@ -1,10 +1,11 @@
 // Runs on the Mac mini. Talks to Sprites through the local `fly` login
-// (option B: the Mac mini forks and deletes roads; court-main keeps the
-// calendar, the scoring and the records).
+// (option B: the Mac mini runs the trial steps and the scoring, and forks and
+// deletes roads; court-main reads the calendar, makes the model calls and keeps
+// the records).
 
 import { spawn } from "node:child_process";
 
-export const ORG = "personal";
+export const ORG = process.env.FLY_ORG || "personal";
 
 export interface RunResult {
   code: number;

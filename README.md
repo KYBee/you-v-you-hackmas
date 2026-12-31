@@ -56,9 +56,9 @@ This was the third of five full runs on Sprites. Imagined points change from run
 
 | Where | What it does |
 |---|---|
-| `court-main` (Sprite) | Reads the calendar, serves the intake screen, keeps the records, makes the intake, judge and reasons calls |
+| `court-main` (Sprite) | Reads the calendar through the connector, serves the intake screen, makes the intake, judge and reasons calls, and keeps the records and the verdict page |
 | `road-a-…`, `road-b-…` (Sprites) | Live out one choice each, write the claims and objections, then get deleted |
-| The owner's Mac mini (`src/mac/`) | Forks and deletes the roads, using the owner's `fly` login |
+| The owner's Mac mini (`src/mac/trial.ts`) | Runs the trial steps, computes the scores and draws the verdict page; forks and deletes the roads, using the owner's `fly` login |
 
 **The Sprites do not fork themselves.** We tested scoped Sprites tokens and could not find one that lets `court-main` fork roads without also being able to delete `court-main` itself.
 
@@ -86,7 +86,7 @@ The labels differ in border and type, not just colour, so they stay apart in bla
 | Fact: not done lately | 5 | Only with past events you picked; the last one is more than 7 days back |
 | Imagined claims | ≤ 10 | 5 each, only if the judge accepts it both times with a quote copied from the cited entry |
 
-A fact only counts if that side's advocate raises it; raising one that turns out false costs nothing. If only one task fits tomorrow, it wins. If both fit and the totals are within 5 points, the shorter task wins. If neither fits, the more urgent one gets 15 minutes. Otherwise court is adjourned.
+A fact only counts if that side's advocate raises it; raising one that turns out false costs nothing. If only one task fits tomorrow, it wins. If both fit and the totals are less than 5 points apart, the shorter task wins. If neither fits, the more urgent one gets 15 minutes. Otherwise court is adjourned.
 
 ## Safety and permissions
 
@@ -102,28 +102,35 @@ A fact only counts if that side's advocate raises it; raising one that turns out
 - **The advocates choose which facts to raise.** The points for a fact are computed by code, but whether a fact is raised is the model's choice, so calendar titles and the imagined days can affect the 90 points indirectly.
 - **The intake screen has no login of its own**; it relies on the private Sprite URL and listens only on 127.0.0.1.
 - **No nightly schedule is switched on.** The 01:00 / 04:00 / 06:30 runs are not installed; each trial so far was started by hand or by a one-time scheduled job on the Mac mini.
-- The Mac mini must be on for a trial; the Sprites alone cannot fork their own roads.
+- The Mac mini must be on for a trial: it runs the trial steps and the scoring, and the Sprites alone cannot fork their own roads.
 - If a fork fails, the court gives a summary judgment on the evidence alone.
 - The reasons check rejects reasons that name the wrong winner or add numbers, but it cannot catch every new fact written without numbers.
 - One user, two choices, English screens.
 
 ## Run it
 
-Needs Node 26+, `flyctl` 0.5.34+ logged in to a Sprites 2 organization (add `-o <org>` to the `fly sprites` commands), and a Claude subscription.
+Needs Node 26+, `flyctl` 0.5.34+ logged in to a Sprites 2 organization (add `-o <org>` to the `fly sprites` commands), and a Claude subscription. The Mac-side scripts use the organization `personal`; set `FLY_ORG=<org>` to use another.
 
 ```sh
 npm ci
-npm test                                   # 58 tests, no network
+npm test                                   # 60 tests, no network
 fly sprites create court-main --skip-console --max-cpus 1 --max-ram-gb 2
 # make the clean checkpoint before any secret, service or automation exists:
 fly sprites api -s court-main /checkpoint -X POST -H 'Content-Type: application/json' -d '{"id":"road-base"}'
 # put the Claude token (claude setup-token) in court-main:~/.yvy-secrets/claude_token yourself (mode 600)
 git archive --format=tar HEAD | fly sprites exec -s court-main -- sh -c 'mkdir -p ~/app && tar -x -C ~/app && cd ~/app && npm ci --omit=dev'
 fly sprites services register -s court-main intake --port 8081 --cwd /home/sprite/app --cmd 'node src/intake/server.ts 8081'
+fly sprites spend-limit set court-main <usd>
+```
+
+Before the first trial, create the calendar connector once with the Sprites Connectors API (`POST /v1/oauth/connections/custom_api`): a Custom API connector named `demo-calendar`, URL-path auth, `access_policy` with `name_prefix: "court-main"`, `allow_all: false` and `allowed_endpoints: ["/basic.ics"]`. Then start a trial from the Mac:
+
+```sh
 node src/mac/trial.ts example 1            # or court:YYYY-MM-DD for a case filed on the intake screen
 ```
 
-The calendar connector is created once with the Sprites Connectors API (`POST /v1/oauth/connections/custom_api`): a Custom API connector named `demo-calendar`, URL-path auth, `access_policy` with `name_prefix: "court-main"`, `allow_all: false` and `allowed_endpoints: ["/basic.ics"]`.
+- The trial first reads court-main's monthly spend estimate from the Sprites API. If court-main has no spend limit or the API gives no estimate, it stops with exit 4 before forking anything. It also stops once the estimate reaches 70¢.
+- The `example` case (`EXAMPLE_CASE` in `src/night/pipeline.ts`) only runs on a calendar with an event titled `Gym` on 2026-12-27 and an event titled `Blog post due` on 2027-01-02. Without them it stops with a `no exhibit` error (exit 1).
 
 ## Built with
 

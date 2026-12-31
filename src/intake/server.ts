@@ -21,8 +21,7 @@ import { parseAnswer } from "../model/claude.ts";
 import type { Road } from "../court/types.ts";
 import { KNIT_BOTTOM, KNIT_TOP, THEME_CSS } from "../ui/theme.ts";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { withJobFile } from "../model/jobfile.ts";
 
 const tz = COURT.timeZone;
 const REFUSE = "This app only picks between ordinary tasks you can do alone tomorrow, so this case was not filed.";
@@ -42,14 +41,14 @@ export type Screener = (c: CaseInput, a: Road, b: Road) => Promise<{ decision: s
 
 export const liveScreen: Screener = async (c, a, b) => {
   const token = readFileSync(join(homedir(), ".yvy-secrets", "claude_token"), "utf8");
-  const dir = mkdtempSync(join(tmpdir(), "intake-"));
-  writeFileSync(join(dir, "job.json"), JSON.stringify(intakeJob(a, b, c.note)));
-  for (let i = 0; i < 2; i++) {
-    const r = spawnSync("node", [join(homedir(), "app", "scripts", "run-job.mjs"), join(dir, "job.json")], { input: token, encoding: "utf8", timeout: 180_000 });
-    const ans = parseAnswer<{ decision: string; selfHarmSignal: boolean }>(r.stdout ?? "");
-    if (ans.ok && ans.data && ["accept", "reject", "unclear"].includes(ans.data.decision)) return ans.data;
-  }
-  return null;
+  return withJobFile(JSON.stringify(intakeJob(a, b, c.note)), (path) => {
+    for (let i = 0; i < 2; i++) {
+      const r = spawnSync("node", [join(homedir(), "app", "scripts", "run-job.mjs"), path], { input: token, encoding: "utf8", timeout: 180_000 });
+      const ans = parseAnswer<{ decision: string; selfHarmSignal: boolean }>(r.stdout ?? "");
+      if (ans.ok && ans.data && ["accept", "reject", "unclear"].includes(ans.data.decision)) return ans.data;
+    }
+    return null;
+  }, "intake-");
 };
 const liveCalendar: CalendarLoader = async (d) => {
   const got = await fetchIcs();
