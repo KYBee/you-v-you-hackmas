@@ -66,7 +66,7 @@ export function entryKey(e: CalendarEntry): string {
  * Same entry → same E number with the morning times; gone → dropped; new → next numbers.
  * Returns the morning exhibits and the numbers that changed or vanished.
  */
-export function remapMorning(night: Exhibit[], morning: CalendarEntry[], trialDate: string): { exhibits: Exhibit[]; changed: string[] } {
+export function remapMorning(night: Exhibit[], morning: CalendarEntry[], trialDate: string): { exhibits: Exhibit[]; changed: string[]; added: string[] } {
   const { from, to } = window(trialDate);
   const inRange = morning.filter((e) => e.end > from && e.start < to).sort((a, b) => a.start - b.start || a.end - b.end);
   // Matched entries, not keys: a recurring event can occur twice on one day with the same uid|day key.
@@ -90,8 +90,10 @@ export function remapMorning(night: Exhibit[], morning: CalendarEntry[], trialDa
     out.push(next);
   }
   let k = night.length;
+  const added: string[] = [];
   for (const e of inRange.filter((x) => !used.has(x))) {
+    added.push(`E${k + 1}`);
     out.push({ id: `E${++k}`, kind: "calendar", raw: e.raw.slice(0, 120), start: e.start, end: e.end, allDay: e.allDay, busy: e.busy, status: e.status, key: entryKey(e) });
   }
-  return { exhibits: out, changed };
+  return { exhibits: out, changed, added };
 }

@@ -7,6 +7,8 @@ export function toDiary(side: RoadId, data: any): DiaryEntry[] {
   if (!Array.isArray(moments) || moments.length !== 3) throw new Error("diary: need exactly 3 moments");
   let last = -1;
   return moments.map((m: any, i: number) => {
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(m?.time))) throw new Error("diary: time must be HH:MM");
+    if (typeof m.text !== "string" || !m.text.trim()) throw new Error("diary: empty text");
     const [h, min] = String(m.time).split(":").map(Number);
     const t = h * 60 + min;
     if (!(t >= last)) throw new Error("diary: times go back");

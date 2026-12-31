@@ -34,3 +34,10 @@ test("a deadline on one occurrence of a recurring event follows that occurrence 
   const m = remapMorning(ex, [due("2026-12-31", "18:00"), due("2027-01-03", "18:00")], "2026-12-29");
   assert.equal(refreshDeadline(road, ex, m.exhibits).deadline, at("2027-01-03", "18:00"));
 });
+
+test("an entry added overnight is reported as added, not as changed", () => {
+  const ex = buildExhibits("2026-12-29", night, "");
+  const m = remapMorning(ex, [...night, ev("n1", "Dentist", "19:00", "20:00")], "2026-12-29");
+  assert.deepEqual(m.changed, []);
+  assert.equal(m.added.length, 1);
+});

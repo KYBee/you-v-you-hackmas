@@ -382,7 +382,7 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
       `judge-${round}`,
       () => deps.courtAsk(judgeJob(items)),
       (j) => {
-        if (!Array.isArray(j?.rulings) || j.rulings.some((r: any) => !/^K\d+$/.test(r?.key) || typeof r.accepted !== "boolean" || !Array.isArray(r.notInEntry) || typeof r.quote !== "string")) throw new Error("judge shape");
+        if (!Array.isArray(j?.rulings) || j.rulings.some((r: any) => !/^K\d+$/.test(r?.key) || typeof r.accepted !== "boolean" || !Array.isArray(r.notInEntry) || typeof r.quote !== "string" || typeof r.reason !== "string")) throw new Error("judge shape");
         return j;
       },
     );
@@ -406,7 +406,8 @@ export async function runTrial(deps: Deps, opts: RunOptions): Promise<TrialResul
     const m = remapMorning(exhibits, again, TRIAL);
     changed = m.changed;
     hearingExhibits = m.exhibits;
-    if (changed.length) notices.push(S.changedOvernight);
+    // A new entry can change the verdict too; it is not "stale", but the page should say the calendar changed.
+    if (changed.length || m.added.length) notices.push(S.changedOvernight);
   } else {
     notices.push(S.morningUnread);
   }

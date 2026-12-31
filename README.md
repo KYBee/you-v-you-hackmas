@@ -116,7 +116,7 @@ Needs Node 26+, Python 3 (for the connector script), `flyctl` 0.5.34+ logged in 
 
 ```sh
 npm ci
-npm test                                   # 81 tests, no network
+npm test                                   # 82 tests, no network
 fly sprites create court-main --skip-console --max-cpus 1 --max-ram-gb 2
 # make the clean checkpoint before any secret, service or automation exists:
 fly sprites api -s court-main /checkpoint -X POST -H 'Content-Type: application/json' -d '{"id":"road-base"}'
